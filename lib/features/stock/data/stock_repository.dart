@@ -60,8 +60,7 @@ class StockRepository {
           'products': product,
           'quantity': quantity ?? 0,
         });
-      }).toList()
-        ..sort((a, b) => a.name.compareTo(b.name));
+      }).toList()..sort((a, b) => a.name.compareTo(b.name));
       return list;
     } catch (error, stack) {
       throw mapError(error, stack);

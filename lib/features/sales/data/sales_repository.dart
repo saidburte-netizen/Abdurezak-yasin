@@ -21,8 +21,8 @@ final ownSalesProvider = FutureProvider.autoDispose<List<SaleWithItems>>(
 );
 
 /// All receipts for admins, with optional filters.
-final allSalesProvider =
-    FutureProvider.autoDispose.family<List<SaleWithItems>, AdminSaleFilter>(
+final allSalesProvider = FutureProvider.autoDispose
+    .family<List<SaleWithItems>, AdminSaleFilter>(
       (ref, filter) =>
           ref.watch(salesRepositoryProvider).listAllSales(filter: filter),
     );
@@ -30,12 +30,7 @@ final allSalesProvider =
 /// Cashier receipts: server calls, plus a small local cache of recent
 /// receipts so the list still opens offline.
 class AdminSaleFilter {
-  const AdminSaleFilter({
-    this.shopId,
-    this.cashierId,
-    this.from,
-    this.to,
-  });
+  const AdminSaleFilter({this.shopId, this.cashierId, this.from, this.to});
 
   final String? shopId;
   final String? cashierId;

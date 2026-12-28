@@ -21,7 +21,8 @@ class AdminReceiptsScreen extends ConsumerStatefulWidget {
   const AdminReceiptsScreen({super.key});
 
   @override
-  ConsumerState<AdminReceiptsScreen> createState() => _AdminReceiptsScreenState();
+  ConsumerState<AdminReceiptsScreen> createState() =>
+      _AdminReceiptsScreenState();
 }
 
 class _AdminReceiptsScreenState extends ConsumerState<AdminReceiptsScreen> {
@@ -150,8 +151,7 @@ class _AdminReceiptsScreenState extends ConsumerState<AdminReceiptsScreen> {
                     ButtonSegment(value: 'year', label: Text('Year')),
                   ],
                   selected: {_period},
-                  onSelectionChanged: (s) =>
-                      setState(() => _period = s.first),
+                  onSelectionChanged: (s) => setState(() => _period = s.first),
                 ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -198,7 +198,9 @@ class _AdminReceiptsScreenState extends ConsumerState<AdminReceiptsScreen> {
                             children: [
                               Text(
                                 '${list.length} receipt(s)',
-                                style: const TextStyle(fontWeight: FontWeight.w600),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               const Spacer(),
                               Text(
@@ -251,7 +253,9 @@ class _AdminReceiptCard extends ConsumerWidget {
         phone: null,
         isActive: true,
       );
-      final receiptSettings = await ref.read(settingsRepositoryProvider).fetch();
+      final receiptSettings = await ref
+          .read(settingsRepositoryProvider)
+          .fetch();
       if (!context.mounted) return;
       final receipt = ReceiptData.fromSale(
         sale: sale,
@@ -259,7 +263,9 @@ class _AdminReceiptCard extends ConsumerWidget {
         shop: shop,
         cashierName: '',
       );
-      await ref.read(printingServiceProvider).printReceipt(
+      await ref
+          .read(printingServiceProvider)
+          .printReceipt(
             context: context,
             data: receipt.asCopy(),
             settings: settings,
@@ -271,15 +277,13 @@ class _AdminReceiptCard extends ConsumerWidget {
       }
     } on PrintFailure catch (failure) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(failure.message)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(failure.message)));
       }
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not print.')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Could not print.')));
       }
     }
   }
@@ -302,7 +306,10 @@ class _AdminReceiptCard extends ConsumerWidget {
                   ),
                   Text(
                     '${Formatters.dateTime(s.createdAt)}  •  ${s.paymentMethod.label}',
-                    style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textMuted,
+                    ),
                   ),
                 ],
               ),
