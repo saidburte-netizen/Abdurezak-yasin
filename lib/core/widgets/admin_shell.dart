@@ -40,6 +40,24 @@ const List<_Destination> _destinations = [
     Icons.people,
     '/admin/cashiers',
   ),
+  _Destination(
+    'Deliveries',
+    Icons.local_shipping_outlined,
+    Icons.local_shipping,
+    '/admin/deliveries',
+  ),
+  _Destination(
+    'Voids',
+    Icons.assignment_return_outlined,
+    Icons.assignment_return,
+    '/admin/voids',
+  ),
+  _Destination(
+    'Conflicts',
+    Icons.sync_problem_outlined,
+    Icons.sync_problem,
+    '/admin/conflicts',
+  ),
 ];
 
 /// Admin frame with side rail on desktop and bottom bar on phones.
@@ -93,6 +111,11 @@ class AdminShell extends ConsumerWidget {
               ),
             ),
           IconButton(
+            tooltip: 'Printer setup',
+            onPressed: () => context.push('/admin/printer'),
+            icon: const Icon(Icons.print_outlined),
+          ),
+          IconButton(
             tooltip: 'Sign out',
             onPressed: () =>
                 ref.read(authControllerProvider.notifier).signOut(),
@@ -132,6 +155,9 @@ class AdminShell extends ConsumerWidget {
           ? null
           : NavigationBar(
               selectedIndex: index,
+              labelBehavior: _destinations.length > 5
+                  ? NavigationDestinationLabelBehavior.onlyShowSelected
+                  : NavigationDestinationLabelBehavior.alwaysShow,
               onDestinationSelected: (i) => context.go(_destinations[i].path),
               destinations: [
                 for (final d in _destinations)

@@ -70,6 +70,16 @@ class OfflineSales extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Small key/value store for local device settings: printer setup, cached
+/// receipt settings and cached recent receipts.
+class LocalSettings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
 @DriftDatabase(
   tables: [
     CachedShops,
@@ -77,6 +87,7 @@ class OfflineSales extends Table {
     CachedProducts,
     CachedStock,
     OfflineSales,
+    LocalSettings,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -90,7 +101,34 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(localSettings);
+      }
+    },
+  );
+
+  Future<String?> readSetting(String key) async {
+    final row = await (select(
+      localSettings,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
+    return row?.value;
+  }
+
+  Future<void> writeSetting(String key, String value) async {
+    await into(localSettings).insertOnConflictUpdate(
+      LocalSettingsCompanion.insert(key: key, value: value),
+    );
+  }
+
+  Future<void> deleteSetting(String key) async {
+    await (delete(localSettings)..where((t) => t.key.equals(key))).go();
+  }
 
   Future<void> clearCachedCatalog() async {
     await transaction(() async {

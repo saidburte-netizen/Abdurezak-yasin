@@ -249,5 +249,287 @@ await asUser(CASH1, async () => {
     'settings unchanged after cashier update attempt');
 });
 
+// ---------------------------------------------------------------------------
+// Phase 2: deliveries, stock ledger, sale RPC, voids, sync conflicts
+// ---------------------------------------------------------------------------
+const asJson = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+async function rpc(sql) {
+  const res = await db.query(`select ${sql} as r`);
+  return asJson(res.rows[0].r);
+}
+const stockOf = async (shop, prod) =>
+  Number((await db.query(`select quantity from public.shop_stock where shop_id='${shop}' and product_id='${prod}'`)).rows[0].quantity);
+const saleCount = async () =>
+  (await db.query(`select count(*)::int as n from public.sales`)).rows[0].n;
+const ledgerCount = async () =>
+  (await db.query(`select count(*)::int as n from public.stock_movements`)).rows[0].n;
+const line = (product, quantity) => ({ product_id: product, quantity });
+const saleArgs = (id, extra = {}) => JSON.stringify({
+  id, shop_id: SHOP1, payment_method: 'cash', cash_received: '0',
+  discount_amount: '0', items: [], ...extra,
+});
+const SALE1 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1';
+const SALE_DISC = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2';
+const SALE_TB = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3';
+const SALE_TAX = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee4';
+const SALE_SYNC = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee9';
+
+// Deliveries ---------------------------------------------------------------
+await asUser(CASH1, async () => {
+  await expectError(
+    `select public.record_delivery('${SHOP1}', '[{"product_id":"${PROD1}","quantity":5}]'::jsonb)`,
+    /permission to fill stock/i, 'cashier without fill-stock permission cannot add a delivery');
+});
+await db.exec(`set role service_role; update public.profiles set can_fill_stock=true where id='${CASH1}'; reset role;`);
+
+await asUser(CASH1, async () => {
+  const before = await ledgerCount();
+  const r = await rpc(`public.record_delivery('${SHOP1}', '[{"product_id":"${PROD1}","quantity":10}]'::jsonb, 'Morning tray')`);
+  ok(r.lines === 1, 'cashier with permission records a delivery');
+  ok(await stockOf(SHOP1, PROD1) === 50, 'delivery adds the exact quantity to stock');
+  const mv = (await db.query(`select movement_type, quantity_change, quantity_before, quantity_after, created_by, note from public.stock_movements order by id desc limit 1`)).rows[0];
+  ok(mv.movement_type === 'delivery' && Number(mv.quantity_change) === 10 && Number(mv.quantity_before) === 40 && Number(mv.quantity_after) === 50,
+    'delivery writes a ledger row with before and after');
+  ok(mv.created_by === CASH1 && mv.note === 'Morning tray', 'ledger row keeps user and note');
+  ok(await ledgerCount() === before + 1, 'one delivery line writes one ledger row');
+  await expectError(
+    `select public.record_delivery('${SHOP2}', '[{"product_id":"${PROD2}","quantity":2}]'::jsonb)`,
+    /own shop/i, 'cashier cannot deliver to another shop');
+  await expectError(
+    `select public.record_delivery('${SHOP1}', '[{"product_id":"${PROD1}","quantity":0}]'::jsonb)`,
+    /more than zero/i, 'delivery with zero quantity is rejected');
+  await expectError(
+    `select public.record_delivery('${SHOP1}', '[{"product_id":"${PROD1}","quantity":1},{"product_id":"${PROD1}","quantity":2}]'::jsonb)`,
+    /only once/i, 'a product cannot repeat in one delivery');
+});
+
+await asUser(ADMIN, async () => {
+  await rpc(`public.record_delivery('${SHOP2}', '[{"product_id":"${PROD2}","quantity":4}]'::jsonb)`);
+  ok(await stockOf(SHOP2, PROD2) === 9, 'admin can deliver to any shop');
+});
+
+// create_sale --------------------------------------------------------------
+await asUser(CASH1, async () => {
+  const items = [line(PROD1, 4), line(PROD2, 1)];
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE1, { cash_received: '100.00', items })}'::jsonb)`,
+    /Cash received is less/i, 'sale fails when cash received is less than the total');
+  ok(await saleCount() === 0, 'failed sale saves nothing');
+  ok(await stockOf(SHOP1, PROD1) === 50 && await stockOf(SHOP1, PROD2) === 3,
+    'failed sale does not change stock');
+
+  const r = await rpc(`public.create_sale('${saleArgs(SALE1, { cash_received: '350.00', items })}'::jsonb)`);
+  ok(r.already_exists === false && r.sale.id === SALE1, 'sale is saved with the client UUID');
+  ok(/^R-\d{6}-AAAA-0001$/.test(r.sale.receipt_number), 'receipt number is assigned by the server');
+  ok(Number(r.sale.subtotal) === 310 && Number(r.sale.total) === 310 && Number(r.sale.tax_amount) === 0,
+    'server computes subtotal and total from its own prices');
+  ok(Number(r.sale.cash_received) === 350 && Number(r.sale.change_amount) === 40,
+    'change is computed on the server');
+  ok(r.sale.cashier_id === CASH1 && r.sale.business_date === new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10),
+    'sale stores cashier and Addis Ababa business date');
+  ok(await stockOf(SHOP1, PROD1) === 46 && await stockOf(SHOP1, PROD2) === 2,
+    'sale reduces stock by the exact amount');
+  const rows = (await db.query(`select product_id, product_name, category_name, unit, quantity, unit_price, line_total from public.sale_items where sale_id='${SALE1}' order by product_name`)).rows;
+  ok(rows.length === 2 && rows[0].product_name === 'Chocolate cake' && rows[0].category_name === 'Cake' && Number(rows[0].unit_price) === 250 && Number(rows[0].line_total) === 250,
+    'sale item stores name, category and price at time of sale');
+  ok(rows[1].product_name === 'White bread' && rows[1].category_name === 'Bread' && rows[1].unit === 'loaf' && Number(rows[1].quantity) === 4 && Number(rows[1].line_total) === 60,
+    'bread line keeps unit and exact quantity');
+  const mv = (await db.query(`select product_id, movement_type, quantity_change, quantity_before, quantity_after, reference_id from public.stock_movements where reference_id='${SALE1}' order by product_id`)).rows;
+  ok(mv.length === 2 && mv.every((x) => x.movement_type === 'sale') && mv.every((x) => Number(x.quantity_change) < 0 && x.reference_id === SALE1),
+    'sale writes one negative ledger row per item');
+
+  // Retry with the same id: never a duplicate.
+  const beforeSales = await saleCount();
+  const beforeLedger = await ledgerCount();
+  const retry = await rpc(`public.create_sale('${saleArgs(SALE1, { cash_received: '350.00', items })}'::jsonb)`);
+  ok(retry.already_exists === true && retry.sale.receipt_number === r.sale.receipt_number,
+    'retry with the same sale id returns the first sale');
+  ok(await saleCount() === beforeSales && await ledgerCount() === beforeLedger,
+    'retry writes no second sale, ledger row or stock change');
+  ok(await stockOf(SHOP1, PROD1) === 46, 'retry does not deduct stock twice');
+
+  // Discount permission.
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE_DISC, { cash_received: '20.00', discount_amount: '2.50', items: [line(PROD1, 1)] })}'::jsonb)`,
+    /permission to give a discount/i, 'cashier without discount permission cannot discount');
+});
+
+await db.exec(`set role service_role; update public.profiles set can_discount=true where id='${CASH1}'; reset role;`);
+
+await asUser(CASH1, async () => {
+  const r = await rpc(`public.create_sale('${saleArgs(SALE_DISC, { cash_received: '20.00', discount_amount: '2.50', items: [line(PROD1, 1)] })}'::jsonb)`);
+  ok(Number(r.sale.subtotal) === 15 && Number(r.sale.discount_amount) === 2.5 && Number(r.sale.total) === 12.5 && Number(r.sale.change_amount) === 7.5,
+    'discount lowers the total when the cashier has permission');
+  ok(r.sale.receipt_number.endsWith('-0002'), 'receipt counter goes up per shop and day');
+
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE_SYNC, { payment_method: 'telebirr', cash_received: '0', items: [line(PROD1, 1)] })}'::jsonb)`,
+    /reference/i, 'non-cash payment needs a reference number');
+  const tb = await rpc(`public.create_sale('${saleArgs(SALE_TB, { payment_method: 'telebirr', payment_reference: 'TB-778812', cash_received: '0', items: [line(PROD1, 1)] })}'::jsonb)`);
+  ok(tb.sale.payment_method === 'telebirr' && tb.sale.payment_reference === 'TB-778812' && Number(tb.sale.total) === 15 && Number(tb.sale.cash_received) === 0,
+    'Telebirr sale stores method and reference with no cash change');
+
+  // Stock check.
+  const before = await saleCount();
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE_SYNC, { cash_received: '99999.00', items: [line(PROD2, 99)] })}'::jsonb)`,
+    /Not enough stock for Chocolate cake/i, 'sale fails with a clear message when stock is too low');
+  ok(await saleCount() === before && await stockOf(SHOP1, PROD2) === 2,
+    'failed stock check saves nothing and keeps stock');
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE_SYNC, { cash_received: '50.00', items: [line(PROD1, 1), line(PROD1, 1)] })}'::jsonb)`,
+    /only once/i, 'duplicate product lines are rejected');
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE_SYNC, { items: [] })}'::jsonb)`,
+    /at least one product/i, 'empty sale is rejected');
+});
+
+await asUser(CASH2, async () => {
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE_SYNC, { cash_received: '100.00', items: [line(PROD1, 1)] })}'::jsonb)`,
+    /own shop/i, 'cashier cannot sell in another shop');
+  ok((await db.query(`select id from public.sales`)).rows.length === 0,
+    'cashier cannot read another cashier sales');
+  ok((await db.query(`select id from public.sale_items`)).rows.length === 0,
+    'cashier cannot read another cashier sale items');
+  ok((await db.query(`select id from public.void_requests`)).rows.length === 0,
+    'cashier cannot read another cashier void requests');
+});
+
+// Tax from settings.
+await asUser(ADMIN, async () => {
+  await db.exec(`update public.settings set tax_enabled=true, tax_rate=15 where id=1`);
+});
+await asUser(CASH1, async () => {
+  const r = await rpc(`public.create_sale('${saleArgs(SALE_TAX, { cash_received: '50.00', items: [line(PROD1, 2)] })}'::jsonb)`);
+  ok(Number(r.sale.subtotal) === 30 && Number(r.sale.tax_amount) === 4.5 && Number(r.sale.total) === 34.5 && Number(r.sale.change_amount) === 15.5,
+    'tax is added from settings when tax is on');
+});
+await asUser(ADMIN, async () => {
+  await db.exec(`update public.settings set tax_enabled=false, tax_rate=0 where id=1`);
+});
+
+// Price snapshot stays after a later price change.
+await asUser(ADMIN, async () => {
+  await db.exec(`update public.products set price = 20.00 where id='${PROD1}'`);
+  const price = Number((await db.query(`select unit_price from public.sale_items where sale_id='${SALE1}' and product_id='${PROD1}'`)).rows[0].unit_price);
+  ok(price === 15, 'old sale keeps the price from the time of sale');
+});
+
+// Admin stock corrections.
+await asUser(CASH1, async () => {
+  await expectError(`select public.adjust_stock('${SHOP1}', '${PROD2}', 'damage', 1, 'Fell')`,
+    /Only an admin/i, 'cashier cannot adjust stock by hand');
+});
+await asUser(ADMIN, async () => {
+  await rpc(`public.adjust_stock('${SHOP1}', '${PROD2}', 'damage', 1, 'Dropped tray')`);
+  ok(await stockOf(SHOP1, PROD2) === 1, 'damage reduces stock');
+  await expectError(`select public.adjust_stock('${SHOP1}', '${PROD2}', 'damage', 5, 'Too much')`,
+    /negative/i, 'stock can never go negative');
+  await expectError(`select public.adjust_stock('${SHOP1}', '${PROD2}', 'adjustment', 1, '')`,
+    /note/i, 'adjustment needs a note');
+  await expectError(`select public.adjust_stock('${SHOP1}', '${PROD2}', 'sale', 1, 'No')`,
+    /return, damage or adjustment/i, 'sale type is not allowed for manual stock changes');
+});
+
+// Voids ---------------------------------------------------------------------
+let sale1ReqId;
+await asUser(CASH1, async () => {
+  await expectError(`select public.request_void('${SALE1}', 'x')`, /3 to 500/i,
+    'void request needs a clear reason');
+  const req = await rpc(`public.request_void('${SALE1}', 'Customer changed mind')`);
+  sale1ReqId = req.id;
+  ok(req.status === 'pending' && req.sale_id === SALE1, 'cashier creates a pending void request');
+  await expectError(`select public.request_void('${SALE1}', 'Again please')`, /already waiting/i,
+    'only one pending void request per sale');
+  await expectError(`select public.review_void_request('${sale1ReqId}', true, null)`, /Only an admin/i,
+    'cashier cannot approve a void');
+});
+await asUser(CASH2, async () => {
+  await expectError(`select public.request_void('${SALE1}', 'Not mine')`, /own receipt/i,
+    'cashier cannot request a void for another cashier sale');
+});
+await asUser(ADMIN, async () => {
+  const r = await rpc(`public.review_void_request('${sale1ReqId}', true, 'OK')`);
+  ok(r.request.status === 'approved' && r.sale.status === 'voided' && r.sale.voided_by === ADMIN && r.sale.voided_at !== null,
+    'admin approval marks the sale voided');
+  ok(await stockOf(SHOP1, PROD1) === 46 && await stockOf(SHOP1, PROD2) === 2,
+    'void approval restores stock');
+  const voids = (await db.query(`select product_id, quantity_change from public.stock_movements where reference_id='${SALE1}' and movement_type='void' order by product_id`)).rows;
+  ok(voids.length === 2 && voids.every((v) => Number(v.quantity_change) > 0), 'void writes positive ledger rows');
+  ok((await db.query(`select count(*)::int as n from public.audit_log where action='void.approved' and entity_id='${SALE1}'`)).rows[0].n === 1,
+    'void approval is written to the audit log');
+  await expectError(`select public.review_void_request('${sale1ReqId}', true, null)`, /already reviewed/i,
+    'a void request cannot be reviewed twice');
+});
+let tbReqId;
+await asUser(CASH1, async () => {
+  const req = await rpc(`public.request_void('${SALE_TB}', 'Wrong payment method')`);
+  tbReqId = req.id;
+  ok(await stockOf(SHOP1, PROD1) === 46, 'stock unchanged while a void waits for review');
+});
+await asUser(ADMIN, async () => {
+  const rej = await rpc(`public.review_void_request('${tbReqId}', false, 'Payment was correct')`);
+  ok(rej.request.status === 'rejected' && rej.sale.status === 'completed', 'admin rejection keeps the sale completed');
+  ok(await stockOf(SHOP1, PROD1) === 46, 'rejection does not change stock');
+});
+
+// Stock summary -------------------------------------------------------------
+await asUser(ADMIN, async () => {
+  const rows = (await db.query(`select * from public.stock_summary('${SHOP1}')`)).rows;
+  const bread = rows.find((r) => r.product_id === PROD1);
+  ok(bread && Number(bread.carried_over) === 0 && Number(bread.delivered) === 50 && Number(bread.sold) === 8 && Number(bread.voided) === 4 && Number(bread.remaining) === 46,
+    'stock summary shows carried over, delivered, sold, voided and remaining');
+  const cake = rows.find((r) => r.product_id === PROD2);
+  ok(cake && Number(cake.sold) === 1 && Number(cake.voided) === 1 && Number(cake.damaged) === 1, 'stock summary shows sold, voided and damaged separately');
+  const old = (await db.query(`select * from public.stock_summary('${SHOP1}', current_date - 1)`)).rows;
+  ok(old.length === 0, 'stock summary for a day with no movements is empty');
+});
+await asUser(CASH1, async () => {
+  const rows = (await db.query(`select * from public.stock_summary('${SHOP1}')`)).rows;
+  ok(rows.length === 2, 'cashier reads stock summary of own shop');
+  await expectError(`select * from public.stock_summary('${SHOP2}')`, /own shop/i,
+    'cashier cannot read stock summary of another shop');
+});
+
+// Sync conflicts ------------------------------------------------------------
+let conflictId;
+await asUser(CASH1, async () => {
+  const r = await rpc(`public.report_sync_conflict('${SALE_SYNC}', '${SHOP1}', '{"total":"12.50"}'::jsonb, 'Not enough stock for White bread')`);
+  conflictId = r.id;
+  ok(r.status === 'open' && r.cashier_id === CASH1, 'offline sale conflict is saved for review');
+  ok((await db.query(`select id from public.sync_conflicts`)).rows.length === 0, 'cashier cannot read sync conflicts');
+  const again = await rpc(`public.report_sync_conflict('${SALE_SYNC}', '${SHOP1}', '{}'::jsonb, 'Again')`);
+  ok(again.id === conflictId, 'the same conflict is reported only once');
+});
+await asUser(CASH2, async () => {
+  await expectError(`select public.report_sync_conflict('${SALE_DISC}', '${SHOP1}', '{}'::jsonb, 'Wrong shop')`,
+    /own shop/i, 'cashier cannot report a conflict for another shop');
+});
+await asUser(ADMIN, async () => {
+  ok((await db.query(`select id from public.sync_conflicts where status='open'`)).rows.length === 1,
+    'admin sees the open sync conflict');
+  const r = await rpc(`public.resolve_sync_conflict('${conflictId}', false, 'Sale entered again')`);
+  ok(r.status === 'resolved' && r.resolved_by === ADMIN, 'admin can resolve a sync conflict');
+  await expectError(`select public.resolve_sync_conflict('${conflictId}', false, null)`, /already closed/i,
+    'a closed sync conflict cannot be closed twice');
+});
+
+// Disabled cashier cannot sell or deliver.
+await db.exec(`set role service_role; update public.profiles set is_active=false where id='${CASH1}'; reset role;`);
+await asUser(CASH1, async () => {
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE_SYNC, { cash_received: '100.00', items: [line(PROD1, 1)] })}'::jsonb)`,
+    /not active/i, 'disabled cashier cannot create a sale');
+  await expectError(
+    `select public.record_delivery('${SHOP1}', '[{"product_id":"${PROD1}","quantity":1}]'::jsonb)`,
+    /not active/i, 'disabled cashier cannot add a delivery');
+});
+await db.exec(`set role service_role; update public.profiles set is_active=true where id='${CASH1}'; reset role;`);
+
+// New tables keep RLS on.
+ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,
+  'RLS is on for the Phase 2 tables too');
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

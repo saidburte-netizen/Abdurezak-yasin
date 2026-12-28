@@ -149,6 +149,21 @@ AppFailure mapError(Object error, [StackTrace? stackTrace]) {
       case 'PGRST301':
       case 'PGRST303':
         return const AuthFailure('Your session has expired. Sign in again.');
+      case 'P0001':
+        // Messages raised by our own database functions are written for users.
+        return ValidationFailure(
+          error.message.trim().isEmpty
+              ? 'This action could not be done. Try again.'
+              : error.message.trim(),
+          cause: error,
+        );
+      case 'PGRST202':
+        return ServerFailure(
+          message:
+              'The database is not up to date. Run the new SQL migrations '
+              'in Supabase, then try again.',
+          cause: error,
+        );
     }
     if (message.contains('failed to fetch') ||
         message.contains('socket') ||

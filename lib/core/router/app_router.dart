@@ -4,15 +4,22 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/admin_home/presentation/admin_home_screen.dart';
 import '../../features/auth/presentation/auth_controller.dart';
-import '../../features/auth/presentation/cashier_home_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/cashiers/presentation/cashier_detail_screen.dart';
 import '../../features/cashiers/presentation/cashier_form_screen.dart';
 import '../../features/cashiers/presentation/cashiers_screen.dart';
 import '../../features/categories/presentation/categories_screen.dart';
+import '../../features/printing/presentation/printer_setup_screen.dart';
 import '../../features/products/presentation/product_form_screen.dart';
 import '../../features/products/presentation/products_screen.dart';
+import '../../features/receipts/presentation/receipt_detail_screen.dart';
+import '../../features/receipts/presentation/receipts_screen.dart';
+import '../../features/sales/presentation/sale_screen.dart';
 import '../../features/shops/presentation/shops_screen.dart';
+import '../../features/stock/presentation/deliveries_screen.dart';
+import '../../features/stock/presentation/stock_fill_screen.dart';
+import '../../features/voids/presentation/sync_conflicts_screen.dart';
+import '../../features/voids/presentation/void_requests_screen.dart';
 import '../widgets/splash_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -52,7 +59,24 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
-      GoRoute(path: '/cashier', builder: (_, _) => const CashierHomeScreen()),
+      GoRoute(path: '/cashier', builder: (_, _) => const SaleScreen()),
+      GoRoute(
+        path: '/cashier/stock',
+        builder: (_, _) => const StockFillScreen(),
+      ),
+      GoRoute(
+        path: '/cashier/receipts',
+        builder: (_, _) => const ReceiptsScreen(),
+      ),
+      GoRoute(
+        path: '/cashier/receipt/:id',
+        builder: (_, state) =>
+            ReceiptDetailScreen(saleId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/cashier/printer',
+        builder: (_, _) => const PrinterSetupScreen(),
+      ),
 
       // Admin
       GoRoute(path: '/admin', builder: (_, _) => const AdminHomeScreen()),
@@ -86,6 +110,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/admin/cashiers/:id',
         builder: (_, state) =>
             CashierDetailScreen(cashierId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/admin/deliveries',
+        builder: (_, _) => const DeliveriesScreen(),
+      ),
+      GoRoute(
+        path: '/admin/voids',
+        builder: (_, _) => const VoidRequestsScreen(),
+      ),
+      GoRoute(
+        path: '/admin/conflicts',
+        builder: (_, _) => const SyncConflictsScreen(),
+      ),
+      GoRoute(
+        path: '/admin/printer',
+        builder: (_, _) => const PrinterSetupScreen(),
       ),
     ],
   );

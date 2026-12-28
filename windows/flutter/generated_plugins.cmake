@@ -4,6 +4,10 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   app_links
+  connectivity_plus
+  printing
+  universal_ble
+  flutter_thermal_printer
   url_launcher_windows
 )
 

@@ -10,6 +10,8 @@ import '../../cashiers/data/cashier_repository.dart';
 import '../../categories/data/category_repository.dart';
 import '../../products/data/product_repository.dart';
 import '../../shops/data/shop_repository.dart';
+import '../../voids/data/void_repository.dart';
+import '../../voids/domain/void_request.dart';
 
 /// Admin home for Phase 1. Shows live counts and links to each section.
 class AdminHomeScreen extends ConsumerWidget {
@@ -22,6 +24,8 @@ class AdminHomeScreen extends ConsumerWidget {
     final categories = ref.watch(categoriesProvider);
     final products = ref.watch(productsProvider);
     final cashiers = ref.watch(cashiersProvider);
+    final voidRequests = ref.watch(voidRequestsProvider);
+    final conflicts = ref.watch(syncConflictsProvider);
 
     final tiles = <_StatTileData>[
       _StatTileData(
@@ -52,6 +56,27 @@ class AdminHomeScreen extends ConsumerWidget {
         icon: Icons.people_outline,
         path: '/admin/cashiers',
       ),
+      _StatTileData(
+        title: 'Deliveries & stock',
+        value: 'Record',
+        error: false,
+        icon: Icons.local_shipping_outlined,
+        path: '/admin/deliveries',
+      ),
+      _StatTileData(
+        title: 'Void requests waiting',
+        value: _pendingVoids(voidRequests),
+        error: voidRequests.hasError,
+        icon: Icons.assignment_return_outlined,
+        path: '/admin/voids',
+      ),
+      _StatTileData(
+        title: 'Open sync conflicts',
+        value: _openConflicts(conflicts),
+        error: conflicts.hasError,
+        icon: Icons.sync_problem_outlined,
+        path: '/admin/conflicts',
+      ),
     ];
 
     return AdminShell(
@@ -66,8 +91,8 @@ class AdminHomeScreen extends ConsumerWidget {
                   ? 'Admin home'
                   : 'Welcome, ${profile.fullName}',
               subtitle:
-                  'Manage your shops, products and cashiers. Sales and reports '
-                  'arrive in the next updates.',
+                  'Manage shops, products and cashiers, record deliveries, '
+                  'and review void requests.',
             ),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -123,6 +148,23 @@ class AdminHomeScreen extends ConsumerWidget {
   static String _count(AsyncValue<List<Object?>> value) {
     return value.when(
       data: (items) => '${items.length}',
+      loading: () => '...',
+      error: (_, _) => '!',
+    );
+  }
+
+  static String _pendingVoids(AsyncValue<List<VoidRequest>> value) {
+    return value.when(
+      data: (items) =>
+          '${items.where((r) => r.status == VoidStatus.pending).length}',
+      loading: () => '...',
+      error: (_, _) => '!',
+    );
+  }
+
+  static String _openConflicts(AsyncValue<List<SyncConflict>> value) {
+    return value.when(
+      data: (items) => '${items.where((c) => c.isOpen).length}',
       loading: () => '...',
       error: (_, _) => '!',
     );
