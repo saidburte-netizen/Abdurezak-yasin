@@ -37,14 +37,30 @@ class StockRepository {
 
   Future<List<StockLine>> listStock(String shopId) async {
     try {
-      final rows = await _client
-          .from('shop_stock')
+      final productRows = await _client
+          .from('products')
           .select(
-            'quantity, products(id, category_id, name, price, unit, '
-            'image_url, low_stock_level, is_active, categories(name))',
+            'id, category_id, name, price, unit, image_url, '
+            'low_stock_level, is_active, categories(name)',
           )
+          .eq('is_active', true)
+          .order('name');
+      final stockRows = await _client
+          .from('shop_stock')
+          .select('product_id, quantity')
           .eq('shop_id', shopId);
-      final list = rows.map(StockLine.fromMap).toList()
+      final stockMap = <String, dynamic>{
+        for (final row in stockRows)
+          (row as Map)['product_id'] as String: row['quantity'],
+      };
+      final list = (productRows as List).map((row) {
+        final product = Map<String, dynamic>.from(row as Map);
+        final quantity = stockMap[product['id']];
+        return StockLine.fromMap({
+          'products': product,
+          'quantity': quantity ?? 0,
+        });
+      }).toList()
         ..sort((a, b) => a.name.compareTo(b.name));
       return list;
     } catch (error, stack) {

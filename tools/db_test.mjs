@@ -273,6 +273,7 @@ const SALE_TAX = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee4';
 const SALE_SYNC = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee9';
 
 // Deliveries ---------------------------------------------------------------
+await db.exec(`set role service_role; update public.profiles set can_fill_stock=false where id='${CASH1}'; reset role;`);
 await asUser(CASH1, async () => {
   await expectError(
     `select public.record_delivery('${SHOP1}', '[{"product_id":"${PROD1}","quantity":5}]'::jsonb)`,
@@ -556,6 +557,13 @@ await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)
 await expectError(`select public.log_login()`, /permission denied|must be signed in/i,
   'anon cannot call log_login');
 await db.exec('reset role;');
+
+// Cashier can read active products even without a stock row.
+await db.exec(`set role service_role; insert into public.products (category_id, name, price, unit, is_active) select id, 'Unstocked item', 5.00, 'piece', true from public.categories where name='Bread'; reset role;`);
+await asUser(CASH1, async () => {
+  ok((await db.query(`select id from public.products where name='Unstocked item'`)).rows.length === 1,
+    'cashier reads an active product with no stock row');
+});
 
 // New tables keep RLS on.
 ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,

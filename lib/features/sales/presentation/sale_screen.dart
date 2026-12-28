@@ -15,8 +15,6 @@ import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_profile.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../categories/domain/category.dart';
-import '../../printing/data/printer_settings_repository.dart';
-import '../../printing/data/printing_service.dart';
 import '../../printing/domain/receipt_data.dart';
 import '../../printing/presentation/receipt_dialog.dart';
 import '../../products/domain/product.dart';
@@ -453,37 +451,15 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
             shop: catalog.shop,
           );
 
-    // One action: save and print. A print problem never loses the sale.
-    String? printError;
-    try {
-      final settings = await ref.read(printerSettingsProvider.future);
-      if (!mounted) return;
-      await ref
-          .read(printingServiceProvider)
-          .printReceipt(context: context, data: receipt, settings: settings);
-    } on PrintFailure catch (failure) {
-      if (failure.message != 'Printing was cancelled.') {
-        printError = failure.message;
-      }
-    } catch (_) {
-      printError = 'Could not print. Check the printer and try again.';
-    }
     if (!mounted) return;
 
     final String message;
-    if (printError != null) {
-      final savedPart = offlineSaved
-          ? 'Saved on this device as ${draft.tempNumber}.'
-          : 'Receipt ${receipt.receiptNumber} saved.';
-      message = '$savedPart Printing failed: $printError Try again below.';
-    } else if (offlineSaved) {
+    if (offlineSaved) {
       message =
           'Saved on this device as ${draft.tempNumber}. It will sync '
           'automatically when internet returns.';
     } else {
-      message =
-          'Receipt ${receipt.receiptNumber} saved and sent to the printer. '
-          'Stock is updated.';
+      message = 'Receipt ${receipt.receiptNumber} saved. Stock is updated.';
     }
 
     await showDialog<void>(
@@ -492,7 +468,6 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
       builder: (_) => ReceiptDialog(
         title: offlineSaved ? 'Saved offline' : 'Sale complete',
         message: message,
-        messageError: printError != null,
         data: receipt,
         secondaryLabel: 'New sale',
       ),

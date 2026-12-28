@@ -85,7 +85,7 @@ class _CashierCreateFormState extends ConsumerState<_CashierCreateForm> {
   String? _shopId;
   bool _canDiscount = false;
   bool _canReprint = false;
-  bool _canFillStock = false;
+  bool _canFillStock = true;
   bool _obscure = true;
   bool _saving = false;
   String? _error;

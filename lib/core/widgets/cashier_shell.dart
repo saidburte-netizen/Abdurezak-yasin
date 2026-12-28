@@ -45,7 +45,7 @@ class CashierShell extends ConsumerWidget {
         '/cashier',
         null,
       ),
-      if (profile?.canFillStock ?? false)
+      if (profile?.shopId != null)
         const _CashierDestination(
           'Stock',
           Icons.inventory_2_outlined,

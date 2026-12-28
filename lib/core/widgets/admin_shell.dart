@@ -47,6 +47,12 @@ const List<_Destination> _destinations = [
     '/admin/deliveries',
   ),
   _Destination(
+    'Receipts',
+    Icons.receipt_long_outlined,
+    Icons.receipt_long,
+    '/admin/receipts',
+  ),
+  _Destination(
     'Voids',
     Icons.assignment_return_outlined,
     Icons.assignment_return,

@@ -20,8 +20,40 @@ final ownSalesProvider = FutureProvider.autoDispose<List<SaleWithItems>>(
   (ref) => ref.watch(salesRepositoryProvider).listOwnSales(),
 );
 
+/// All receipts for admins, with optional filters.
+final allSalesProvider =
+    FutureProvider.autoDispose.family<List<SaleWithItems>, AdminSaleFilter>(
+      (ref, filter) =>
+          ref.watch(salesRepositoryProvider).listAllSales(filter: filter),
+    );
+
 /// Cashier receipts: server calls, plus a small local cache of recent
 /// receipts so the list still opens offline.
+class AdminSaleFilter {
+  const AdminSaleFilter({
+    this.shopId,
+    this.cashierId,
+    this.from,
+    this.to,
+  });
+
+  final String? shopId;
+  final String? cashierId;
+  final DateTime? from;
+  final DateTime? to;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AdminSaleFilter &&
+      other.shopId == shopId &&
+      other.cashierId == cashierId &&
+      other.from == from &&
+      other.to == to;
+
+  @override
+  int get hashCode => Object.hash(shopId, cashierId, from, to);
+}
+
 class SalesRepository {
   SalesRepository(this._client, this._db);
 
@@ -78,6 +110,31 @@ class SalesRepository {
         if (cached.isNotEmpty) return cached;
       }
       throw failure;
+    }
+  }
+
+  /// All receipts for admins, newest first, with optional filters.
+  Future<List<SaleWithItems>> listAllSales({
+    AdminSaleFilter filter = const AdminSaleFilter(),
+  }) async {
+    try {
+      var query = _client.from('sales').select(_saleSelect);
+      if (filter.shopId != null && filter.shopId!.isNotEmpty) {
+        query = query.eq('shop_id', filter.shopId!);
+      }
+      if (filter.cashierId != null && filter.cashierId!.isNotEmpty) {
+        query = query.eq('cashier_id', filter.cashierId!);
+      }
+      if (filter.from != null) {
+        query = query.gte('created_at', filter.from!.toUtc().toIso8601String());
+      }
+      if (filter.to != null) {
+        query = query.lte('created_at', filter.to!.toUtc().toIso8601String());
+      }
+      final rows = await query.order('created_at', ascending: false).limit(200);
+      return await _withItems(rows);
+    } catch (error, stack) {
+      throw mapError(error, stack);
     }
   }
 

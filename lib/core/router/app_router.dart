@@ -12,6 +12,7 @@ import '../../features/categories/presentation/categories_screen.dart';
 import '../../features/printing/presentation/printer_setup_screen.dart';
 import '../../features/products/presentation/product_form_screen.dart';
 import '../../features/products/presentation/products_screen.dart';
+import '../../features/receipts/presentation/admin_receipts_screen.dart';
 import '../../features/receipts/presentation/receipt_detail_screen.dart';
 import '../../features/receipts/presentation/receipts_screen.dart';
 import '../../features/sales/presentation/sale_screen.dart';
@@ -114,6 +115,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/admin/deliveries',
         builder: (_, _) => const DeliveriesScreen(),
+      ),
+      GoRoute(
+        path: '/admin/receipts',
+        builder: (_, _) => const AdminReceiptsScreen(),
       ),
       GoRoute(
         path: '/admin/voids',
