@@ -527,6 +527,38 @@ await asUser(CASH1, async () => {
 });
 await db.exec(`set role service_role; update public.profiles set is_active=true where id='${CASH1}'; reset role;`);
 
+// Phase 2 hardening: log_audit is not callable by clients ---------------
+await asUser(CASH1, async () => {
+  await expectError(
+    `select public.log_audit('x', 'y', 'z', '{}'::jsonb)`,
+    /permission denied/i,
+    'authenticated cannot call log_audit directly');
+});
+
+// log_login records a login row ----------------------------------------
+await asUser(CASH1, async () => {
+  await db.query(`select public.log_login()`);
+  ok(true, 'active cashier can record a login');
+});
+ok((await db.query(`select count(*)::int as n from public.audit_log where action='login' and actor_id='${CASH1}'`)).rows[0].n === 1,
+  'log_login writes a login row to the audit log');
+await asUser(ADMIN, async () => {
+  ok((await db.query(`select count(*)::int as n from public.audit_log where action='login' and actor_id='${CASH1}'`)).rows[0].n === 1,
+    'admin can read the recorded login row');
+});
+
+await db.exec(`set role service_role; update public.profiles set is_active=false where id='${CASH1}'; reset role;`);
+await asUser(CASH1, async () => {
+  await expectError(`select public.log_login()`, /not active/i,
+    'disabled cashier cannot record a login');
+});
+await db.exec(`set role service_role; update public.profiles set is_active=true where id='${CASH1}'; reset role;`);
+
+await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false); select set_config('request.jwt.claim.role', 'anon', false); set role anon;`);
+await expectError(`select public.log_login()`, /permission denied|must be signed in/i,
+  'anon cannot call log_login');
+await db.exec('reset role;');
+
 // New tables keep RLS on.
 ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,
   'RLS is on for the Phase 2 tables too');

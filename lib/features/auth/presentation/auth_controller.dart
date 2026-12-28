@@ -201,6 +201,10 @@ class AuthController extends Notifier<AppAuthState> {
       }
       state = AuthSignedIn(profile);
       _watchProfile(userId);
+      // Best-effort: record this login in the audit log.
+      unawaited(
+        _client.rpc('log_login').catchError((_) {}),
+      );
     } on AppFailure {
       rethrow;
     } catch (error, stack) {
