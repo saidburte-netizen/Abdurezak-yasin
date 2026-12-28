@@ -72,8 +72,6 @@ for (const f of files) {
   }
 }
 
-// Supabase gives service_role full table access by default.
-await db.exec(`grant all on all tables in schema public to service_role; grant all on all sequences in schema public to service_role;`);
 
 const ADMIN = '11111111-1111-4111-8111-111111111111';
 const CASH1 = '22222222-2222-4222-8222-222222222222';
