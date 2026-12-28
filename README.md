@@ -10,9 +10,9 @@ settings screens.
 
 ## What works now (Phase 1)
 
-- CI workflow: format check, code generation, `flutter analyze`, `flutter test`,
-  Android release APK and AAB, Windows release zip. All builds upload as
-  artifacts.
+- CI workflow: database migration and RLS checks, format check, code
+  generation, `flutter analyze`, `flutter test`, Android release APK and AAB,
+  Windows release zip. Both builds upload as artifacts.
 - Blue and white Alfiya theme, responsive layout (navigation rail on desktop,
   bottom bar on phones), loading / empty / error / offline states.
 - Sign in with email and password. Public sign up is off.
@@ -156,6 +156,8 @@ Without the two `--dart-define` values the app shows a "Setup needed" screen.
 
 ## Checks
 
+App checks:
+
 ```bash
 dart run build_runner build --delete-conflicting-outputs
 dart format --output=none --set-exit-if-changed lib test
@@ -163,15 +165,33 @@ flutter analyze
 flutter test
 ```
 
+Database check (needs Node.js 22 or newer):
+
+```bash
+npm ci --prefix tools
+node tools/db_test.mjs
+```
+
+`tools/db_test.mjs` runs all files in `supabase/migrations/` in order on
+PGlite (Postgres in WebAssembly) with small Supabase stubs. It then runs 51
+checks: profile trigger, seed rows, admin access, cashier isolation, disabled
+cashier blocking, blocked direct writes, price history trigger, append-only
+stock ledger, anon access, storage policies and RLS on every table. It exits
+with code 0 only when every check passes. It does not touch a live Supabase
+project.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 
-1. **quality**: Java 17, Android SDK, stable Flutter with cache, pub and Gradle
+1. **database**: Node 22, `npm ci --prefix tools`, `node tools/db_test.mjs`
+   (migration and RLS check).
+2. **quality**: Java 17, Android SDK, stable Flutter with cache, pub and Gradle
    cache, `flutter pub get`, code generation, format check, analyze, test.
-2. **android**: release APK and AAB with the Supabase values from secrets and
-   optional release signing. Artifact: `alfiya-android`.
-3. **windows**: release build zipped. Artifact: `alfiya-windows`.
+3. **android** (needs quality): release APK and AAB with the Supabase values
+   from secrets and optional release signing. Artifact: `alfiya-android`.
+4. **windows** (needs quality): release build zipped. Artifact:
+   `alfiya-windows`.
 
 Download the artifacts from the workflow run page in GitHub Actions.
 
@@ -220,6 +240,7 @@ supabase/
     admin-create-cashier/      Create a cashier account
     admin-manage-cashier/      Edit, reassign, disable/enable, reset password
 test/                          Unit and widget tests
+tools/                         Database check script (db_test.mjs) and its package files
 docs/USER_GUIDE.md             Short guide for admin and cashier
 ```
 
