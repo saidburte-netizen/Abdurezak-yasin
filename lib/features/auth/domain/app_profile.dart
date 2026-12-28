@@ -1,0 +1,81 @@
+enum UserRole {
+  admin,
+  cashier;
+
+  static UserRole fromDb(Object? value) =>
+      value == 'admin' ? UserRole.admin : UserRole.cashier;
+
+  String get dbValue => name;
+
+  String get label => this == UserRole.admin ? 'Admin' : 'Cashier';
+}
+
+/// A user profile. Mirrors the `profiles` table.
+class AppProfile {
+  const AppProfile({
+    required this.id,
+    required this.email,
+    required this.fullName,
+    required this.role,
+    required this.shopId,
+    required this.shopName,
+    required this.canDiscount,
+    required this.canReprint,
+    required this.canFillStock,
+    required this.isActive,
+  });
+
+  final String id;
+  final String email;
+  final String fullName;
+  final UserRole role;
+  final String? shopId;
+  final String? shopName;
+  final bool canDiscount;
+  final bool canReprint;
+  final bool canFillStock;
+  final bool isActive;
+
+  bool get isAdmin => role == UserRole.admin;
+  bool get isCashier => role == UserRole.cashier;
+
+  factory AppProfile.fromMap(Map<String, dynamic> map) {
+    final shop = map['shops'];
+    return AppProfile(
+      id: map['id'] as String,
+      email: (map['email'] as String?) ?? '',
+      fullName: (map['full_name'] as String?) ?? '',
+      role: UserRole.fromDb(map['role']),
+      shopId: map['shop_id'] as String?,
+      shopName: shop is Map ? shop['name'] as String? : null,
+      canDiscount: map['can_discount'] as bool? ?? false,
+      canReprint: map['can_reprint'] as bool? ?? false,
+      canFillStock: map['can_fill_stock'] as bool? ?? false,
+      isActive: map['is_active'] as bool? ?? false,
+    );
+  }
+
+  AppProfile copyWith({
+    String? fullName,
+    UserRole? role,
+    String? shopId,
+    String? shopName,
+    bool? canDiscount,
+    bool? canReprint,
+    bool? canFillStock,
+    bool? isActive,
+  }) {
+    return AppProfile(
+      id: id,
+      email: email,
+      fullName: fullName ?? this.fullName,
+      role: role ?? this.role,
+      shopId: shopId ?? this.shopId,
+      shopName: shopName ?? this.shopName,
+      canDiscount: canDiscount ?? this.canDiscount,
+      canReprint: canReprint ?? this.canReprint,
+      canFillStock: canFillStock ?? this.canFillStock,
+      isActive: isActive ?? this.isActive,
+    );
+  }
+}
