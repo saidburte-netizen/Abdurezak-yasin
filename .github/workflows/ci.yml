@@ -143,6 +143,21 @@ jobs:
           --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
           --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
 
+      - name: Verify release APK declares INTERNET permission
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build tools: $BUILD_TOOLS_DIR"
+          if [ -x "$BUILD_TOOLS_DIR/aapt2" ]; then
+            "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK" | tee /tmp/badging.txt
+          elif [ -x "$BUILD_TOOLS_DIR/aapt" ]; then
+            "$BUILD_TOOLS_DIR/aapt" dump badging "$APK" | tee /tmp/badging.txt
+          else
+            echo "No aapt or aapt2 found in build tools"; exit 1
+          fi
+          grep -q "android.permission.INTERNET" /tmp/badging.txt
+
       - name: Build release AAB
         run: >
           flutter build appbundle --release
