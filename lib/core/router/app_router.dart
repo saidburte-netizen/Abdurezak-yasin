@@ -68,10 +68,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/cashier/stock',
         builder: (_, _) => const StockFillScreen(),
       ),
-      GoRoute(
-        path: '/cashier/store',
-        builder: (_, _) => const StoreScreen(),
-      ),
+      GoRoute(path: '/cashier/store', builder: (_, _) => const StoreScreen()),
       GoRoute(
         path: '/cashier/stock/daily',
         builder: (_, _) => const CashierDailyStockScreen(),

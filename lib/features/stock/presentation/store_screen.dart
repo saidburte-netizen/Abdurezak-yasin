@@ -55,9 +55,8 @@ class StoreScreen extends ConsumerWidget {
                 icon: Icons.add_box_outlined,
                 label: 'Add to store',
                 subtitle: 'Fill stock for a shop.',
-                onTap: () => context.go(
-                  adminMode ? '/admin/stock' : '/cashier/stock',
-                ),
+                onTap: () =>
+                    context.go(adminMode ? '/admin/stock' : '/cashier/stock'),
               ),
               _StoreButton(
                 key: const Key('store_dashboard'),
@@ -125,9 +124,8 @@ class _StoreButton extends StatelessWidget {
                       ),
                       Text(
                         subtitle,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.textMuted,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: AppColors.textMuted),
                       ),
                     ],
                   ),
