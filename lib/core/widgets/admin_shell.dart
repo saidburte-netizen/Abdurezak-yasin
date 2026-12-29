@@ -42,6 +42,12 @@ const List<_Destination> _barDestinations = [
 const List<_Destination> _railDestinations = [
   ..._barDestinations,
   _Destination(
+    'Reports',
+    Icons.bar_chart_outlined,
+    Icons.bar_chart,
+    '/admin/reports',
+  ),
+  _Destination(
     'Shops',
     Icons.storefront_outlined,
     Icons.storefront,
@@ -77,6 +83,7 @@ const List<_Destination> _railDestinations = [
     Icons.sync_problem,
     '/admin/conflicts',
   ),
+  _Destination('Settings', Icons.tune_outlined, Icons.tune, '/admin/settings'),
 ];
 
 int _indexFor(List<_Destination> list, String currentPath) {
@@ -102,6 +109,18 @@ class AdminShell extends ConsumerWidget {
       context,
       title: 'More',
       items: [
+        MoreItem(
+          label: 'Reports',
+          subtitle: 'Per cashier, shop and period. CSV and PDF export',
+          icon: Icons.bar_chart_outlined,
+          onTap: () => context.go('/admin/reports'),
+        ),
+        MoreItem(
+          label: 'Settings',
+          subtitle: 'Brand, logo, address, phone, TIN, footer and tax',
+          icon: Icons.tune_outlined,
+          onTap: () => context.go('/admin/settings'),
+        ),
         MoreItem(
           label: 'Shops',
           subtitle: 'Branches and their phone and address',

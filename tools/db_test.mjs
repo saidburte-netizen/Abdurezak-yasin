@@ -606,6 +606,98 @@ await asUser(CASH1, async () => {
     'cashier reads an active product with no stock row');
 });
 
+
+// Phase 3: day report, admin reports, dashboard and day closing ------------
+const ADDIS_TODAY = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+await asUser(ADMIN, async () => {
+  const cash1 = Number((await db.query(
+    `select coalesce(sum(total),0) as t from public.sales where shop_id='${SHOP1}' and business_date='${ADDIS_TODAY}' and status='completed' and cashier_id='${CASH1}' and payment_method='cash'`)).rows[0].t);
+  const count1 = Number((await db.query(
+    `select count(*)::int as n from public.sales where shop_id='${SHOP1}' and business_date='${ADDIS_TODAY}' and status='completed' and cashier_id='${CASH1}'`)).rows[0].n);
+  const rep = await rpc(`public.day_report('${SHOP1}', '${ADDIS_TODAY}', '${CASH1}')`);
+  ok(rep.cashier_name === 'Sara' && Number(rep.sales_count) === count1,
+    'day report returns the cashier and receipt count for the day');
+  ok(Number(rep.cash_total) === cash1,
+    'day report cash equals completed cash sales');
+  ok(Number(rep.transfer_total) === Number(rep.bank_total) + Number(rep.telebirr_total),
+    'day report transfer total is bank plus Telebirr');
+  ok(Array.isArray(rep.items) && rep.items.length > 0,
+    'day report lists price tags with received, sold and remaining');
+  const soldBread = rep.items.find((i) => i.product_id === PROD1);
+  ok(soldBread && Number(soldBread.sold) > 0 && Number(soldBread.remaining) > 0,
+    'day report shows sold and remaining for a price tag');
+
+  const tb = await rpc(`public.day_report('${SHOP1}', '${ADDIS_TODAY}')`);
+  ok(Number(tb.cash_total) >= cash1 && Number(tb.sales_count) >= count1,
+    'admin day report without a cashier covers the whole shop');
+
+  const closing = await rpc(`public.save_day_report('${SHOP1}', '${ADDIS_TODAY}', 100.00, 'evening count', '${CASH1}')`);
+  ok(Number(closing.expected_cash) === cash1 && Number(closing.counted_cash) === 100,
+    'save_day_report stores expected and counted cash');
+  ok(Number(closing.difference) === 100 - cash1,
+    'save_day_report computes the cash difference');
+  const rep2 = await rpc(`public.day_report('${SHOP1}', '${ADDIS_TODAY}', '${CASH1}')`);
+  ok(Number(rep2.counted_cash) === 100 && rep2.note === 'evening count',
+    'day report returns the saved counted cash and note');
+  await expectError(`select public.save_day_report('${SHOP1}', '${ADDIS_TODAY}', -5)`,
+    /cannot be negative/i, 'counted cash cannot be negative');
+
+  const overallTotal = Number((await db.query(
+    `select coalesce(sum(total),0) as t from public.sales where business_date='${ADDIS_TODAY}' and status='completed'`)).rows[0].t);
+  const ar = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(ar.summary.total) === overallTotal,
+    'admin report overall total matches completed sales');
+  ok(ar.by_shop.length >= 1 && ar.by_cashier.length >= 1 && ar.by_day.length === 1,
+    'admin report groups by shop, by cashier and by day');
+  ok(Array.isArray(ar.by_price_tag) && ar.by_price_tag.length >= 1,
+    'admin report lists sold price tags');
+  const onlyShop = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}', '${SHOP1}')`);
+  ok(onlyShop.by_shop.length === 1 && onlyShop.by_shop[0].id === SHOP1 && onlyShop.by_cashier.length === 1,
+    'admin report filtered by shop shows only that shop and its cashiers');
+  const onlyCashier = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}', null, '${CASH1}')`);
+  ok(onlyCashier.by_cashier.length === 1 && onlyCashier.by_cashier[0].id === CASH1,
+    'admin report filtered by cashier shows only that cashier');
+  await expectError(`select public.admin_report('${ADDIS_TODAY}', '2000-01-01')`,
+    /start date/i, 'admin report rejects a reversed date range');
+
+  const dash = await rpc(`public.dashboard_snapshot(null)`);
+  ok(dash.business_date === ADDIS_TODAY && dash.trend.length === 14,
+    'dashboard snapshot has today and a 14 day trend');
+  ok(Number(dash.total) === overallTotal,
+    'dashboard sales total matches today completed sales');
+  ok(Number(dash.cash_total) === Number((await db.query(
+    `select coalesce(sum(total),0) as t from public.sales where business_date='${ADDIS_TODAY}' and status='completed' and payment_method='cash'`)).rows[0].t),
+    'dashboard cash matches today cash sales');
+  const remaining = Number((await db.query(
+    `select coalesce(sum(ss.quantity),0) as q from public.shop_stock ss join public.products p on p.id = ss.product_id where p.is_active`)).rows[0].q);
+  ok(Number(dash.stock_remaining) === remaining,
+    'dashboard remaining stock matches shop stock');
+  ok(Number(dash.low_stock_count) >= 1 && Array.isArray(dash.low_stock_items),
+    'dashboard lists low stock price tags');
+  ok(Array.isArray(dash.per_cashier) && dash.per_cashier.length >= 1 && Array.isArray(dash.recent_receipts),
+    'dashboard has per cashier totals and recent receipts');
+  const dashShop = await rpc(`public.dashboard_snapshot('${SHOP2}')`);
+  ok(Number(dashShop.total) === 0 && dashShop.recent_receipts.length === 0,
+    'dashboard shop filter limits sales to that shop');
+});
+
+await asUser(CASH1, async () => {
+  const own = await rpc(`public.day_report('${SHOP1}', '${ADDIS_TODAY}')`);
+  ok(own.cashier_id === CASH1 && own.cashier_name === 'Sara',
+    'cashier day report always covers the signed-in cashier');
+  const ownSave = await rpc(`public.save_day_report('${SHOP1}', '${ADDIS_TODAY}', 75.50, 'from cashier', '${CASH2}')`);
+  ok(ownSave.cashier_id === CASH1,
+    'cashier cash count is saved under the cashier account');
+  await expectError(`select public.day_report('${SHOP2}', '${ADDIS_TODAY}')`,
+    /own shop/i, 'cashier cannot read another shop day report');
+  await expectError(`select public.save_day_report('${SHOP2}', '${ADDIS_TODAY}', 10)`,
+    /own shop/i, 'cashier cannot save a cash count for another shop');
+  await expectError(`select public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`,
+    /Only an admin/i, 'cashier cannot read the admin report');
+  await expectError(`select public.dashboard_snapshot(null)`,
+    /Only an admin/i, 'cashier cannot read the admin dashboard');
+});
+
 // New tables keep RLS on.
 ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,
   'RLS is on for the Phase 2 tables too');

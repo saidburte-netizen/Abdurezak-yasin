@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -49,6 +50,60 @@ class SettingsRepository {
         return ShopSettings.defaults;
       }
       throw failure;
+    }
+  }
+
+  /// Saves the shop settings row. Only an admin can update it (RLS).
+  Future<ShopSettings> update(ShopSettings settings) async {
+    try {
+      final row = await _client
+          .from('settings')
+          .update({
+            'brand_name': settings.brandName.trim().isEmpty
+                ? 'Alfiya'
+                : settings.brandName.trim(),
+            'logo_url': settings.logoUrl,
+            'address': settings.address,
+            'phone': settings.phone,
+            'tin': settings.tin,
+            'receipt_footer': settings.receiptFooter,
+            'tax_enabled': settings.taxEnabled,
+            'tax_rate': settings.taxRate,
+            'updated_by': _client.auth.currentUser?.id,
+          })
+          .eq('id', 1)
+          .select(
+            'brand_name, logo_url, address, phone, tin, receipt_footer, '
+            'currency, tax_enabled, tax_rate',
+          )
+          .single();
+      final saved = ShopSettings.fromMap(row);
+      await _db.writeSetting(cacheKey, jsonEncode(saved.toJson()));
+      return saved;
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
+  /// Uploads the brand logo to the public `branding` bucket.
+  Future<String> uploadLogo({
+    required Uint8List bytes,
+    required String extension,
+  }) async {
+    try {
+      final ext = extension.toLowerCase().replaceAll('.', '');
+      final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+      final path = 'logo.$safeExt';
+      await _client.storage
+          .from('branding')
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: const FileOptions(upsert: true),
+          );
+      return _client.storage.from('branding').getPublicUrl(path);
+    } catch (error, stack) {
+      throw mapError(error, stack);
     }
   }
 
