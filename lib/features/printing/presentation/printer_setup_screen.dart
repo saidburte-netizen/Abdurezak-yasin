@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_thermal_printer/flutter_thermal_printer.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/errors/app_failure.dart';
@@ -199,8 +200,22 @@ class _PrinterSetupScreenState extends ConsumerState<PrinterSetupScreen> {
     if (!_loaded && saved != null) _apply(saved);
 
     final theme = Theme.of(context);
+    final profile = ref.watch(currentProfileProvider);
+    final home = profile?.isAdmin == true ? '/admin' : '/cashier';
     return Scaffold(
-      appBar: AppBar(title: const Text('Printer setup')),
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () {
+            final navigator = Navigator.of(context);
+            if (navigator.canPop()) {
+              navigator.pop();
+            } else {
+              context.go(home);
+            }
+          },
+        ),
+        title: const Text('Printer setup'),
+      ),
       backgroundColor: AppColors.surfaceTint,
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())

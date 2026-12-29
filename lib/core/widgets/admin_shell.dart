@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/auth/presentation/auth_controller.dart';
 import '../theme/app_theme.dart';
+import 'more_sheet.dart';
 
 class _Destination {
   const _Destination(this.label, this.icon, this.selectedIcon, this.path);
@@ -14,7 +15,8 @@ class _Destination {
   final String path;
 }
 
-const List<_Destination> _destinations = [
+/// Phone bottom bar: at most 5 items (4 pages + More).
+const List<_Destination> _barDestinations = [
   _Destination('Home', Icons.dashboard_outlined, Icons.dashboard, '/admin'),
   _Destination(
     'Shops',
@@ -29,21 +31,20 @@ const List<_Destination> _destinations = [
     '/admin/categories',
   ),
   _Destination(
-    'Products',
-    Icons.inventory_2_outlined,
-    Icons.inventory_2,
-    '/admin/products',
-  ),
-  _Destination(
     'Cashiers',
     Icons.people_outline,
     Icons.people,
     '/admin/cashiers',
   ),
+];
+
+/// Desktop side navigation: every admin page.
+const List<_Destination> _railDestinations = [
+  ..._barDestinations,
   _Destination(
-    'Deliveries',
-    Icons.local_shipping_outlined,
-    Icons.local_shipping,
+    'Day stock',
+    Icons.inventory_2_outlined,
+    Icons.inventory_2,
     '/admin/deliveries',
   ),
   _Destination(
@@ -66,23 +67,67 @@ const List<_Destination> _destinations = [
   ),
 ];
 
-/// Admin frame with side rail on desktop and bottom bar on phones.
+int _indexFor(List<_Destination> list, String currentPath) {
+  for (var i = list.length - 1; i >= 0; i--) {
+    final path = list[i].path;
+    final match = path == '/admin'
+        ? currentPath == path
+        : currentPath.startsWith(path);
+    if (match) return i;
+  }
+  return -1;
+}
+
+/// Admin frame: side navigation on desktop, bottom bar with "More" on phones.
 class AdminShell extends ConsumerWidget {
   const AdminShell({super.key, required this.currentPath, required this.child});
 
   final String currentPath;
   final Widget child;
 
-  int get _selectedIndex {
-    for (var i = _destinations.length - 1; i >= 0; i--) {
-      final path = _destinations[i].path;
-      if (path == '/admin'
-          ? currentPath == path
-          : currentPath.startsWith(path)) {
-        return i;
-      }
-    }
-    return 0;
+  void _openMore(BuildContext context, WidgetRef ref) {
+    showMoreSheet(
+      context,
+      title: 'More',
+      items: [
+        MoreItem(
+          label: 'Day stock',
+          subtitle: 'Received, sold, remaining and who filled stock',
+          icon: Icons.inventory_2_outlined,
+          onTap: () => context.go('/admin/deliveries'),
+        ),
+        MoreItem(
+          label: 'Receipts',
+          subtitle: "All cashiers' receipts, filters and totals",
+          icon: Icons.receipt_long_outlined,
+          onTap: () => context.go('/admin/receipts'),
+        ),
+        MoreItem(
+          label: 'Void requests',
+          subtitle: 'Approve or reject requested voids',
+          icon: Icons.assignment_return_outlined,
+          onTap: () => context.go('/admin/voids'),
+        ),
+        MoreItem(
+          label: 'Sync conflicts',
+          subtitle: 'Offline sales that need review',
+          icon: Icons.sync_problem_outlined,
+          onTap: () => context.go('/admin/conflicts'),
+        ),
+        MoreItem(
+          label: 'Printer setup',
+          subtitle: 'Choose a printer or PDF for receipts',
+          icon: Icons.print_outlined,
+          onTap: () => context.push('/admin/printer'),
+        ),
+        MoreItem(
+          label: 'Sign out',
+          icon: Icons.logout,
+          danger: true,
+          onTap: () => ref.read(authControllerProvider.notifier).signOut(),
+        ),
+      ],
+    );
   }
 
   @override
@@ -90,90 +135,134 @@ class AdminShell extends ConsumerWidget {
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= 900;
     final extended = width >= 1250;
-    final index = _selectedIndex;
     final profile = ref.watch(currentProfileProvider);
+    final railIndex = _indexFor(_railDestinations, currentPath);
+    final barIndex = _indexFor(_barDestinations, currentPath);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Row(
+    final canPop = Navigator.of(context).canPop();
+    final atHome = currentPath == '/admin';
+    final showBack = canPop || !atHome;
+
+    return PopScope(
+      canPop: canPop || atHome,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go('/admin');
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: showBack
+              ? BackButton(
+                  onPressed: () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go('/admin');
+                    }
+                  },
+                )
+              : const Padding(
+                  padding: EdgeInsets.only(left: 14),
+                  child: Icon(Icons.bakery_dining),
+                ),
+          titleSpacing: showBack ? 0 : 4,
+          title: Row(
+            children: [
+              const Text('Alfiya'),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.accent,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'Admin',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            if (profile != null && wide)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Center(
+                  child: Text(
+                    profile.fullName,
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                ),
+              ),
+            IconButton(
+              tooltip: 'Printer setup',
+              onPressed: () => context.push('/admin/printer'),
+              icon: const Icon(Icons.print_outlined),
+            ),
+            IconButton(
+              tooltip: 'Sign out',
+              onPressed: () =>
+                  ref.read(authControllerProvider.notifier).signOut(),
+              icon: const Icon(Icons.logout),
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+        body: Row(
           children: [
-            Icon(Icons.bakery_dining),
-            SizedBox(width: 10),
-            Text('Alfiya'),
-            SizedBox(width: 10),
-            Text(
-              'Admin',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            if (wide) ...[
+              NavigationRail(
+                extended: extended,
+                selectedIndex: railIndex < 0 ? 0 : railIndex,
+                onDestinationSelected: (i) =>
+                    context.go(_railDestinations[i].path),
+                labelType: extended
+                    ? NavigationRailLabelType.none
+                    : NavigationRailLabelType.all,
+                minExtendedWidth: 220,
+                destinations: [
+                  for (final d in _railDestinations)
+                    NavigationRailDestination(
+                      icon: Icon(d.icon),
+                      selectedIcon: Icon(d.selectedIcon),
+                      label: Text(d.label),
+                    ),
+                ],
+              ),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(
+              child: ColoredBox(color: AppColors.surfaceTint, child: child),
             ),
           ],
         ),
-        actions: [
-          if (profile != null && wide)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Text(
-                profile.fullName,
-                style: const TextStyle(fontSize: 14),
+        bottomNavigationBar: wide
+            ? null
+            : NavigationBar(
+                selectedIndex: barIndex < 0
+                    ? _barDestinations.length
+                    : barIndex,
+                onDestinationSelected: (i) {
+                  if (i == _barDestinations.length) {
+                    _openMore(context, ref);
+                  } else {
+                    context.go(_barDestinations[i].path);
+                  }
+                },
+                destinations: [
+                  for (final d in _barDestinations)
+                    NavigationDestination(
+                      icon: Icon(d.icon),
+                      selectedIcon: Icon(d.selectedIcon),
+                      label: d.label,
+                    ),
+                  const NavigationDestination(
+                    icon: Icon(Icons.more_horiz),
+                    selectedIcon: Icon(Icons.more_horiz),
+                    label: 'More',
+                  ),
+                ],
               ),
-            ),
-          IconButton(
-            tooltip: 'Printer setup',
-            onPressed: () => context.push('/admin/printer'),
-            icon: const Icon(Icons.print_outlined),
-          ),
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: () =>
-                ref.read(authControllerProvider.notifier).signOut(),
-            icon: const Icon(Icons.logout),
-          ),
-          const SizedBox(width: 4),
-        ],
       ),
-      body: Row(
-        children: [
-          if (wide) ...[
-            NavigationRail(
-              extended: extended,
-              selectedIndex: index,
-              onDestinationSelected: (i) => context.go(_destinations[i].path),
-              labelType: extended
-                  ? NavigationRailLabelType.none
-                  : NavigationRailLabelType.all,
-              minExtendedWidth: 200,
-              destinations: [
-                for (final d in _destinations)
-                  NavigationRailDestination(
-                    icon: Icon(d.icon),
-                    selectedIcon: Icon(d.selectedIcon),
-                    label: Text(d.label),
-                  ),
-              ],
-            ),
-            const VerticalDivider(width: 1),
-          ],
-          Expanded(
-            child: ColoredBox(color: AppColors.surfaceTint, child: child),
-          ),
-        ],
-      ),
-      bottomNavigationBar: wide
-          ? null
-          : NavigationBar(
-              selectedIndex: index,
-              labelBehavior: _destinations.length > 5
-                  ? NavigationDestinationLabelBehavior.onlyShowSelected
-                  : NavigationDestinationLabelBehavior.alwaysShow,
-              onDestinationSelected: (i) => context.go(_destinations[i].path),
-              destinations: [
-                for (final d in _destinations)
-                  NavigationDestination(
-                    icon: Icon(d.icon),
-                    selectedIcon: Icon(d.selectedIcon),
-                    label: d.label,
-                  ),
-              ],
-            ),
     );
   }
 }

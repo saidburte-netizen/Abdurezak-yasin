@@ -9,6 +9,13 @@ class AppConfig {
     'SUPABASE_ANON_KEY',
   );
 
+  /// Keep these two values in step with `version:` in pubspec.yaml.
+  static const String appVersion = '1.0.0';
+  static const String appBuildNumber = '1';
+
+  static String get versionLabel =>
+      'Version $appVersion (build $appBuildNumber)';
+
   /// True when the Supabase URL and anon key were given at build time.
   static bool get isConfigured =>
       supabaseUrl.trim().isNotEmpty && supabaseAnonKey.trim().isNotEmpty;

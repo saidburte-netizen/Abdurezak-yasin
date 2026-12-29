@@ -112,7 +112,7 @@ class _VoidRequestsScreenState extends ConsumerState<VoidRequestsScreen> {
     return AdminShell(
       currentPath: '/admin/voids',
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

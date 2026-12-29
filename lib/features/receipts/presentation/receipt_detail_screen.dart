@@ -39,7 +39,7 @@ class ReceiptDetailScreen extends ConsumerWidget {
     return CashierShell(
       currentPath: '/cashier/receipts',
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

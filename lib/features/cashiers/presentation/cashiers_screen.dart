@@ -28,7 +28,7 @@ class CashiersScreen extends ConsumerWidget {
     return AdminShell(
       currentPath: '/admin/cashiers',
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

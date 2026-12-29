@@ -78,7 +78,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
     return AdminShell(
       currentPath: '/admin/deliveries',
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

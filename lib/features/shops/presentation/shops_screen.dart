@@ -87,7 +87,7 @@ class ShopsScreen extends ConsumerWidget {
     return AdminShell(
       currentPath: '/admin/shops',
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

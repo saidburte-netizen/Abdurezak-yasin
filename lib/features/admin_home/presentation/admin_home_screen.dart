@@ -82,7 +82,7 @@ class AdminHomeScreen extends ConsumerWidget {
     return AdminShell(
       currentPath: '/admin',
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

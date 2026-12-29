@@ -69,7 +69,7 @@ class _AdminReceiptsScreenState extends ConsumerState<AdminReceiptsScreen> {
     return AdminShell(
       currentPath: '/admin/receipts',
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

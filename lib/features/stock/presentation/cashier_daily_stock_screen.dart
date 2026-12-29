@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/formatting/formatters.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/cashier_shell.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/state_views.dart';
@@ -89,7 +90,7 @@ class _CashierDailyStockScreenState
     return CashierShell(
       currentPath: '/cashier/stock/daily',
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

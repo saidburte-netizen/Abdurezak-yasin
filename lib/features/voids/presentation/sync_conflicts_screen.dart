@@ -102,7 +102,7 @@ class _SyncConflictsScreenState extends ConsumerState<SyncConflictsScreen> {
     return AdminShell(
       currentPath: '/admin/conflicts',
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

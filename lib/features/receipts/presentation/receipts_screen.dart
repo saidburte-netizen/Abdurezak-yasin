@@ -100,7 +100,7 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
     return CashierShell(
       currentPath: '/cashier/receipts',
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: pagePadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

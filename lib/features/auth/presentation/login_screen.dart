@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_failure.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/validation/validators.dart';
@@ -173,6 +174,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       fontSize: 13,
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Text(
+                        AppConfig.versionLabel,
+                        key: const Key('login_version'),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -192,13 +216,24 @@ class _BrandHeader extends StatelessWidget {
     return Column(
       children: [
         Container(
-          width: 76,
-          height: 76,
+          width: 82,
+          height: 82,
           decoration: BoxDecoration(
-            color: AppColors.primary,
-            borderRadius: BorderRadius.circular(20),
+            gradient: const LinearGradient(
+              colors: [AppColors.primary, AppColors.primaryDark],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x331456B8),
+                blurRadius: 18,
+                offset: Offset(0, 8),
+              ),
+            ],
           ),
-          child: const Icon(Icons.bakery_dining, color: Colors.white, size: 42),
+          child: const Icon(Icons.bakery_dining, color: Colors.white, size: 44),
         ),
         const SizedBox(height: 16),
         Text(
@@ -212,7 +247,8 @@ class _BrandHeader extends StatelessWidget {
         Text(
           'Bread and Cake House',
           style: theme.textTheme.bodyLarge?.copyWith(
-            color: AppColors.textMuted,
+            color: AppColors.accent,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ],
