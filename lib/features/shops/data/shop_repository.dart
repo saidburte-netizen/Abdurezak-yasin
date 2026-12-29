@@ -9,7 +9,7 @@ final shopRepositoryProvider = Provider<ShopRepository>(
   (ref) => ShopRepository(ref.watch(supabaseClientProvider)),
 );
 
-final shopsProvider = FutureProvider.autoDispose<List<Shop>>(
+final shopsProvider = FutureProvider<List<Shop>>(
   (ref) => ref.watch(shopRepositoryProvider).list(),
 );
 
@@ -23,7 +23,8 @@ class ShopRepository {
       final rows = await _client
           .from('shops')
           .select('id, name, address, phone, is_active')
-          .order('name');
+          .order('name')
+          .timeout(const Duration(seconds: 20));
       return rows.map(Shop.fromMap).toList();
     } catch (error, stack) {
       throw mapError(error, stack);

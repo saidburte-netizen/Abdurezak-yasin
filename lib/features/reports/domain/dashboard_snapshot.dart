@@ -74,7 +74,7 @@ class DashboardReceipt {
       total: Validators.parseNumeric(map['total']),
       paymentMethod: (map['payment_method'] as String?) ?? 'cash',
       isVoided: map['status'] == 'voided',
-      createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
+      createdAt: DashboardSnapshot.parseDate(map['created_at']).toUtc(),
       cashierName: (map['cashier_name'] as String?) ?? 'Unknown',
       shopName: (map['shop_name'] as String?) ?? 'Unknown',
       itemsCount: Validators.parseNumeric(map['items_count']).toInt(),
@@ -106,6 +106,16 @@ class DashboardSnapshot {
   final List<ReportGroup> trend;
   final List<DashboardReceipt> recentReceipts;
 
+  static DateTime parseDate(Object? value) {
+    if (value is DateTime) return value;
+    if (value is String && value.isNotEmpty) {
+      try {
+        return DateTime.parse(value);
+      } catch (_) {}
+    }
+    return DateTime.now().toUtc();
+  }
+
   factory DashboardSnapshot.fromMap(Map<String, dynamic> map) {
     List<ReportGroup> groups(Object? raw) => raw is List
         ? raw
@@ -116,7 +126,7 @@ class DashboardSnapshot {
     final rawLow = map['low_stock_items'];
     final rawRecent = map['recent_receipts'];
     return DashboardSnapshot(
-      businessDate: DateTime.parse(map['business_date'] as String),
+      businessDate: parseDate(map['business_date']),
       today: ReportTotals.fromMap(map),
       monthTotal: Validators.parseNumeric(map['month_total']),
       stockRemaining: Validators.parseNumeric(map['stock_remaining']),

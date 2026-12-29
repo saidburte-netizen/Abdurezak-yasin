@@ -79,11 +79,12 @@ final adminReportProvider = FutureProvider.autoDispose
     );
 
 /// Admin dashboard snapshot. The key is the shop filter (null = all shops).
-final dashboardProvider = FutureProvider.autoDispose
-    .family<DashboardSnapshot, String?>(
-      (ref, shopId) =>
-          ref.watch(reportsRepositoryProvider).dashboard(shopId: shopId),
-    );
+/// Kept alive so the home screen stays fast and does not reload on every
+/// navigation.
+final dashboardProvider = FutureProvider.family<DashboardSnapshot, String?>(
+  (ref, shopId) =>
+      ref.watch(reportsRepositoryProvider).dashboard(shopId: shopId),
+);
 
 class ReportsRepository {
   ReportsRepository(this._client);
@@ -151,10 +152,12 @@ class ReportsRepository {
 
   Future<DashboardSnapshot> dashboard({String? shopId}) async {
     try {
-      final response = await _client.rpc(
-        'dashboard_snapshot',
-        params: {'p_shop_id': shopId},
-      );
+      final response = await _client
+          .rpc('dashboard_snapshot', params: {'p_shop_id': shopId})
+          .timeout(const Duration(seconds: 20));
+      if (response == null) {
+        throw const ServerFailure(message: 'The dashboard returned no data.');
+      }
       return DashboardSnapshot.fromMap(
         Map<String, dynamic>.from(response as Map),
       );
