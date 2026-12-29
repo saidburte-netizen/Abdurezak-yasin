@@ -14,6 +14,7 @@ import '../../sales/data/sale_catalog_repository.dart';
 import '../../sales/domain/money.dart';
 import '../data/stock_repository.dart';
 import '../domain/stock.dart';
+import 'daily_stock_view.dart';
 
 /// Cashier stock filling: add the quantities received at the shop today.
 class StockFillScreen extends ConsumerStatefulWidget {
@@ -264,6 +265,9 @@ class _StockFillScreenState extends ConsumerState<StockFillScreen> {
                   'Add the quantities you received at your shop. They go to '
                   'the stock ledger with your name and the time.',
             ),
+            const SizedBox(height: 12),
+            const CashierStockTabs(selected: 0),
+            const SizedBox(height: 12),
             Expanded(child: body),
           ],
         ),

@@ -3,6 +3,7 @@ import 'package:alfiya/features/auth/domain/app_profile.dart';
 import 'package:alfiya/features/cashiers/data/cashier_repository.dart';
 import 'package:alfiya/features/products/domain/product.dart';
 import 'package:alfiya/features/shops/domain/shop.dart';
+import 'package:alfiya/features/stock/domain/stock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -114,6 +115,44 @@ void main() {
       expect(map['name'], 'Main');
       expect(map['address'], isNull);
       expect(map['phone'], '0911');
+    });
+  });
+
+  group('DayStockRow', () {
+    test('reads received, sold, remaining and who filled stock', () {
+      final row = DayStockRow.fromMap({
+        'product_id': 'p1',
+        'product_name': 'White bread',
+        'unit': 'loaf',
+        'price': '12.50',
+        'carried_over': '2',
+        'delivered': '10.000',
+        'sold': '4',
+        'voided': 0,
+        'returned': 0,
+        'damaged': 1,
+        'adjusted': 0,
+        'remaining': '7.000',
+        'filled_by': ' Sara ',
+      });
+      expect(row.delivered, 10);
+      expect(row.sold, 4);
+      expect(row.remaining, 7);
+      expect(row.filledBy, 'Sara');
+    });
+
+    test('treats empty or missing filler as not filled', () {
+      final empty = DayStockRow.fromMap({
+        'product_id': 'p1',
+        'product_name': 'Cake',
+        'filled_by': '  ',
+      });
+      final missing = DayStockRow.fromMap({
+        'product_id': 'p2',
+        'product_name': 'Cake',
+      });
+      expect(empty.filledBy, isNull);
+      expect(missing.filledBy, isNull);
     });
   });
 

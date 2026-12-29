@@ -17,6 +17,7 @@ import '../../features/receipts/presentation/receipt_detail_screen.dart';
 import '../../features/receipts/presentation/receipts_screen.dart';
 import '../../features/sales/presentation/sale_screen.dart';
 import '../../features/shops/presentation/shops_screen.dart';
+import '../../features/stock/presentation/cashier_daily_stock_screen.dart';
 import '../../features/stock/presentation/deliveries_screen.dart';
 import '../../features/stock/presentation/stock_fill_screen.dart';
 import '../../features/voids/presentation/sync_conflicts_screen.dart';
@@ -64,6 +65,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/cashier/stock',
         builder: (_, _) => const StockFillScreen(),
+      ),
+      GoRoute(
+        path: '/cashier/stock/daily',
+        builder: (_, _) => const CashierDailyStockScreen(),
       ),
       GoRoute(
         path: '/cashier/receipts',

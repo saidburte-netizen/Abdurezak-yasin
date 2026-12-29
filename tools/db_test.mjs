@@ -479,14 +479,20 @@ await asUser(ADMIN, async () => {
   const bread = rows.find((r) => r.product_id === PROD1);
   ok(bread && Number(bread.carried_over) === 0 && Number(bread.delivered) === 50 && Number(bread.sold) === 8 && Number(bread.voided) === 4 && Number(bread.remaining) === 46,
     'stock summary shows carried over, delivered, sold, voided and remaining');
+  ok(bread && typeof bread.filled_by === 'string' && bread.filled_by.includes('Sara'),
+    'stock summary shows who filled the stock for the day');
   const cake = rows.find((r) => r.product_id === PROD2);
   ok(cake && Number(cake.sold) === 1 && Number(cake.voided) === 1 && Number(cake.damaged) === 1, 'stock summary shows sold, voided and damaged separately');
+  ok(cake && cake.filled_by === '', 'stock summary has no filler when nobody delivered that product');
   const old = (await db.query(`select * from public.stock_summary('${SHOP1}', current_date - 1)`)).rows;
   ok(old.length === 0, 'stock summary for a day with no movements is empty');
 });
 await asUser(CASH1, async () => {
   const rows = (await db.query(`select * from public.stock_summary('${SHOP1}')`)).rows;
   ok(rows.length === 2, 'cashier reads stock summary of own shop');
+  const bread = rows.find((r) => r.product_id === PROD1);
+  ok(bread && bread.filled_by && bread.filled_by.includes('Sara'),
+    'cashier sees who filled stock and the received and sold numbers');
   await expectError(`select * from public.stock_summary('${SHOP2}')`, /own shop/i,
     'cashier cannot read stock summary of another shop');
 });

@@ -60,6 +60,7 @@ class DayStockRow {
     required this.damaged,
     required this.adjusted,
     required this.remaining,
+    this.filledBy,
   });
 
   final String productId;
@@ -75,6 +76,10 @@ class DayStockRow {
   final num adjusted;
   final num remaining;
 
+  /// Names of the users who recorded a delivery for this product on the day.
+  /// Null when nobody filled stock for it.
+  final String? filledBy;
+
   factory DayStockRow.fromMap(Map<String, dynamic> map) => DayStockRow(
     productId: map['product_id'] as String,
     productName: (map['product_name'] as String?) ?? '',
@@ -88,6 +93,9 @@ class DayStockRow {
     damaged: Validators.parseNumeric(map['damaged']),
     adjusted: Validators.parseNumeric(map['adjusted']),
     remaining: Validators.parseNumeric(map['remaining']),
+    filledBy: ((map['filled_by'] as String?)?.trim().isEmpty ?? true)
+        ? null
+        : (map['filled_by'] as String).trim(),
   );
 }
 
