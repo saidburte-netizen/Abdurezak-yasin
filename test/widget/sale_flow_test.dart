@@ -235,14 +235,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Price tags are shown by category.
+      // Price tags: all categories by default, then filter by one category.
       expect(find.text('Bread 20 ETB'), findsOneWidget);
-      expect(find.text('Cake 120 ETB'), findsNothing);
+      expect(find.text('Cake 120 ETB'), findsOneWidget);
       await tester.tap(find.text('Cake'));
       await tester.pumpAndSettle();
       expect(find.text('Cake 120 ETB'), findsOneWidget);
+      expect(find.text('Bread 20 ETB'), findsNothing);
       await tester.tap(find.text('Bread'));
       await tester.pumpAndSettle();
+      expect(find.text('Bread 20 ETB'), findsOneWidget);
+      expect(find.text('Cake 120 ETB'), findsNothing);
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cake 120 ETB'), findsOneWidget);
 
       // Tap a price tag: price is filled automatically, enter quantity.
       await tester.tap(find.text('Bread 20 ETB'));
@@ -258,11 +264,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('20 ETB'), findsWidgets);
 
-      // Open the cart and choose Transfer: Bank / Telebirr + reference + photo.
-      await tester.tap(find.text('Cart & pay'));
+      // Open the sale sheet and choose Transfer: Bank / Telebirr + reference.
+      await tester.tap(find.byKey(const Key('sale_open_cart_button')));
       await tester.pumpAndSettle();
       expect(find.text('Sale lines'), findsOneWidget);
       expect(find.text('Bread 20 ETB'), findsWidgets);
+      expect(find.textContaining('Bread  ·  ETB 20.00'), findsOneWidget);
       await tester.tap(find.text('Transfer'));
       await tester.pumpAndSettle();
       expect(find.text('Bank'), findsOneWidget);
@@ -270,12 +277,12 @@ void main() {
       expect(find.text('Reference number'), findsOneWidget);
       expect(find.text('Attach payment photo'), findsOneWidget);
 
-      // Back to cash: enter exact cash and review the receipt.
+      // Back to cash: enter exact cash and preview the receipt.
       await tester.tap(find.text('Cash'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Exact'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('sale_review_button')));
+      await tester.tap(find.byKey(const Key('sale_preview_button')));
       await tester.pumpAndSettle();
 
       // Preview before saving: Edit, Confirm, Print.
@@ -318,15 +325,13 @@ void main() {
     await tester.enterText(find.byKey(const Key('sale_qty_input')), '3');
     await tester.tap(find.byKey(const Key('sale_qty_add')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Cart & pay'));
+    await tester.tap(find.byKey(const Key('sale_open_cart_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Exact'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('sale_review_button')));
-    await tester.pumpAndSettle();
 
-    // Confirm once: the sale is saved and the real receipt is shown.
-    await tester.tap(find.byKey(const Key('preview_confirm')));
+    // Record sale once: the sale is saved and the real receipt shows at once.
+    await tester.tap(find.byKey(const Key('sale_record_button')));
     await tester.pumpAndSettle();
     expect(repo.calls, 1);
     final items = repo.lastPayload!['items'] as List;
@@ -334,6 +339,63 @@ void main() {
     expect(find.text('Sale saved'), findsOneWidget);
     expect(find.textContaining('R-261229-TEST-0001'), findsWidgets);
     expect(find.text('New sale'), findsOneWidget);
+  });
+
+  testWidgets('admin sale: combine categories and record a sale receipt', (
+    tester,
+  ) async {
+    final db = await setUpPhone(tester);
+    final repo = _FakeSalesRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          offlineSalesStoreProvider.overrideWithValue(OfflineSalesStore(db)),
+          syncControllerProvider.overrideWith(_IdleSync.new),
+          currentProfileProvider.overrideWithValue(_admin),
+          isOnlineProvider.overrideWith((ref) => Stream.value(true)),
+          shopsProvider.overrideWith((ref) async => const [_shop]),
+          saleCatalogForShopProvider.overrideWith(
+            (ref, shopId) async => _catalog,
+          ),
+          salesRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const SaleScreen(adminMode: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // All categories are visible at once: take one bread and one cake.
+    await tester.tap(find.text('Bread 20 ETB'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('sale_qty_input')), '2');
+    await tester.tap(find.byKey(const Key('sale_qty_add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cake 120 ETB'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('sale_qty_input')), '1');
+    await tester.tap(find.byKey(const Key('sale_qty_add')));
+    await tester.pumpAndSettle();
+    expect(find.text('3 item(s) in sale'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sale_open_cart_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bread 20 ETB'), findsWidgets);
+    expect(find.text('Cake 120 ETB'), findsWidgets);
+    await tester.tap(find.text('Exact'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sale_record_button')));
+    await tester.pumpAndSettle();
+
+    expect(repo.calls, 1);
+    expect(repo.lastPayload!['shop_id'], 'shop-1');
+    final items = repo.lastPayload!['items'] as List;
+    expect(items, hasLength(2));
+    expect(find.text('Sale saved'), findsOneWidget);
+    expect(find.textContaining('R-261229-TEST-0001'), findsWidgets);
   });
 
   testWidgets('admin sale picks a shop and can switch to by price', (

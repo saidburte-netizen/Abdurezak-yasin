@@ -168,7 +168,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('sale_qty_input')), '3');
     await tester.tap(find.byKey(const Key('sale_qty_add')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Cart & pay'));
+    await tester.tap(find.byKey(const Key('sale_open_cart_button')));
     await tester.pumpAndSettle();
   }
 
@@ -214,7 +214,7 @@ void main() {
         await addLineAndOpenCart(tester);
         await tester.tap(find.text('Exact'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('sale_review_button')));
+        await tester.tap(find.byKey(const Key('sale_preview_button')));
         await tester.pumpAndSettle();
       },
     );

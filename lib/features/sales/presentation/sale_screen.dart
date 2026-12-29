@@ -379,11 +379,12 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     );
   }
 
-  Future<void> _review(
+  Future<void> _checkout(
     SaleCatalog catalog,
     AppProfile profile,
     String shopId, {
     bool fromSheet = false,
+    bool previewFirst = true,
   }) async {
     if (_saving || _lines.isEmpty) return;
 
@@ -503,14 +504,18 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
       isPreview: true,
     );
 
-    if (!mounted) return;
-    final action = await showDialog<SalePreviewAction>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => SalePreviewDialog(data: preview),
-    );
-    if (!mounted || action == null || action == SalePreviewAction.edit) {
-      return;
+    var printAfter = false;
+    if (previewFirst) {
+      if (!mounted) return;
+      final action = await showDialog<SalePreviewAction>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => SalePreviewDialog(data: preview),
+      );
+      if (!mounted || action == null || action == SalePreviewAction.edit) {
+        return;
+      }
+      printAfter = action == SalePreviewAction.print;
     }
     if (fromSheet && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
@@ -523,7 +528,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
       cashCents: cashCents,
       reference: reference,
       currency: currency,
-      printAfter: action == SalePreviewAction.print,
+      printAfter: printAfter,
     );
   }
 
@@ -836,9 +841,9 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
   ) {
     final tags = catalog.products.where((t) => t.isActive).toList();
     final categories = catalog.categories.where((c) => c.isActive).toList();
-    final selectedCategory =
-        categories.where((c) => c.id == _categoryId).firstOrNull ??
-        categories.firstOrNull;
+    final selectedCategory = categories
+        .where((c) => c.id == _categoryId)
+        .firstOrNull;
     final visible =
         _pickMode == _PickMode.byPrice
               ? (tags.toList()..sort((a, b) => a.price.compareTo(b.price)))
@@ -881,6 +886,12 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                   widget.adminMode ? 'New sale' : 'Sell',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Tap a price tag to add it. Mix items from different '
+                  'categories in one sale.',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                ),
                 const SizedBox(height: 10),
                 SegmentedButton<_PickMode>(
                   segments: const [
@@ -904,6 +915,15 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: const Text('All'),
+                            selected: selectedCategory == null,
+                            onSelected: (_) =>
+                                setState(() => _categoryId = null),
+                          ),
+                        ),
                         for (final c in categories)
                           Padding(
                             padding: const EdgeInsets.only(right: 8),
@@ -919,6 +939,39 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                   ),
                 if (_pickMode == _PickMode.byCategory)
                   const SizedBox(height: 12),
+                if (widget.adminMode &&
+                    tags.isNotEmpty &&
+                    tags.every(
+                      (t) =>
+                          _baseRemainingMilli(catalog, t.id) -
+                              _inCartMilli(t.id) <=
+                          0,
+                    ))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Card(
+                      color: AppColors.primarySoft,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'This shop has no stock yet. Add stock first so '
+                              'you can record a sale.',
+                            ),
+                            const SizedBox(height: 8),
+                            FilledButton.icon(
+                              key: const Key('sale_add_stock'),
+                              onPressed: () => context.go('/admin/stock'),
+                              icon: const Icon(Icons.add_box_outlined),
+                              label: const Text('Add stock'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 if (tags.isEmpty)
                   EmptyView(
                     icon: Icons.sell_outlined,
@@ -1025,11 +1078,12 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                 ),
               ),
               FilledButton.icon(
+                key: const Key('sale_open_cart_button'),
                 onPressed: _lines.isEmpty
                     ? null
                     : () => _openCartSheet(catalog, profile, shopId),
                 icon: const Icon(Icons.receipt_long),
-                label: const Text('Cart & pay'),
+                label: const Text('Record sale'),
               ),
             ],
           ),
@@ -1347,10 +1401,16 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
             ],
             const SizedBox(height: 16),
             FilledButton.icon(
-              key: const Key('sale_review_button'),
+              key: const Key('sale_record_button'),
               onPressed: _saving || _lines.isEmpty
                   ? null
-                  : () => _review(catalog, profile, shopId, fromSheet: inSheet),
+                  : () => _checkout(
+                      catalog,
+                      profile,
+                      shopId,
+                      fromSheet: inSheet,
+                      previewFirst: false,
+                    ),
               icon: _saving
                   ? const SizedBox(
                       width: 18,
@@ -1364,9 +1424,19 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
               label: Text(
                 _saving
                     ? 'Saving...'
-                    : 'Review receipt  •  ${money(totals.totalCents)}',
+                    : 'Record sale  •  ${money(totals.totalCents)}',
                 overflow: TextOverflow.ellipsis,
               ),
+            ),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              key: const Key('sale_preview_button'),
+              onPressed: _saving || _lines.isEmpty
+                  ? null
+                  : () =>
+                        _checkout(catalog, profile, shopId, fromSheet: inSheet),
+              icon: const Icon(Icons.visibility_outlined),
+              label: const Text('Preview receipt first'),
             ),
             if (inSheet) const SizedBox(height: 8),
           ],
@@ -1701,8 +1771,11 @@ class _CartLineTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
+                  '${line.categoryName == null || line.categoryName!.isEmpty ? '' : '${line.categoryName}  ·  '}'
                   '${Formatters.money(line.priceCents / 100, currency: currency)}'
                   ' x ${Qty.milliToText(line.qtyMilli)} ${line.unit}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 12.5,
                     color: AppColors.textMuted,
