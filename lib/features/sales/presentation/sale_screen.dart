@@ -54,6 +54,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
   final TextEditingController _cash = TextEditingController();
   final TextEditingController _reference = TextEditingController();
   final ValueNotifier<int> _rev = ValueNotifier<int>(0);
+  final Map<String, TextEditingController> _qtyControllers = {};
 
   _PickMode _pickMode = _PickMode.byCategory;
   String? _categoryId;
@@ -94,6 +95,10 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     _cash.dispose();
     _reference.dispose();
     _rev.dispose();
+    for (final c in _qtyControllers.values) {
+      c.dispose();
+    }
+    _qtyControllers.clear();
     super.dispose();
   }
 
@@ -141,29 +146,13 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     });
   }
 
-  void _clearAll() {
-    _lines.clear();
-    _discount.clear();
-    _cash.clear();
-    _reference.clear();
-    _method = PaymentMethod.cash;
-    _photoBytes = null;
-    _photoName = null;
-    _categoryId = null;
-  }
-
-  Future<void> _askQuantity(
-    SaleCatalog catalog,
-    Product tag, {
-    bool editExisting = false,
-  }) async {
+  void _addTag(SaleCatalog catalog, Product tag) {
     final available = _baseRemainingMilli(catalog, tag.id);
     final existingIndex = _lines.indexWhere((l) => l.productId == tag.id);
     final existingMilli = existingIndex >= 0
         ? _lines[existingIndex].qtyMilli
         : 0;
-    final maxMilli = available + (editExisting ? existingMilli : 0);
-    if (!editExisting && available - existingMilli <= 0) {
+    if (available - existingMilli <= 0) {
       showAppSnackBar(
         context,
         'No stock left for ${tag.name} at this shop.',
@@ -171,93 +160,12 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
       );
       return;
     }
-    final controller = TextEditingController(
-      text: Qty.milliToText(
-        editExisting && existingMilli > 0 ? existingMilli : 1000,
-      ),
-    );
-    String? errorText;
-    final result = await showDialog<int>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Text(tag.name),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.primarySoft,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'Price: ${Formatters.money(tag.price, currency: catalog.settings.currency)}'
-                  ' / ${tag.unit}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('sale_qty_input'),
-                controller: controller,
-                autofocus: true,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Quantity (${tag.unit})',
-                  helperText:
-                      'Available: ${Qty.milliToText(maxMilli < 0 ? 0 : maxMilli)}'
-                      ' ${tag.unit}',
-                  errorText: errorText,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              key: const Key('sale_qty_add'),
-              onPressed: () {
-                final milli = Qty.tryParseMilli(controller.text);
-                if (milli == null || milli <= 0) {
-                  setDialogState(
-                    () => errorText = 'Enter a quantity more than zero.',
-                  );
-                  return;
-                }
-                if (milli > maxMilli) {
-                  setDialogState(
-                    () => errorText =
-                        'Not enough stock. '
-                        '${Qty.milliToText(maxMilli < 0 ? 0 : maxMilli)} '
-                        '${tag.unit} left.',
-                  );
-                  return;
-                }
-                Navigator.of(dialogContext).pop(milli);
-              },
-              child: Text(editExisting ? 'Update line' : 'Add to sale'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (result == null || !mounted) return;
     _set(() {
       if (existingIndex >= 0) {
-        _lines[existingIndex] = _lines[existingIndex].copyWith(
-          qtyMilli: result,
-        );
+        final next = existingMilli + 1000;
+        _lines[existingIndex] = _lines[existingIndex].copyWith(qtyMilli: next);
+        final c = _qtyControllers[tag.id];
+        if (c != null) c.text = Qty.milliToText(next);
       } else {
         _lines.add(
           CartLine(
@@ -266,23 +174,52 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
             categoryName: tag.categoryName,
             unit: tag.unit,
             priceCents: (tag.price * 100).round(),
-            qtyMilli: result,
+            qtyMilli: 1000,
           ),
         );
+        _qtyControllers[tag.id] = TextEditingController(text: '1');
       }
     });
   }
 
-  void _editLineQty(SaleCatalog catalog, CartLine line) {
-    final tag = catalog.products
-        .where((t) => t.id == line.productId)
-        .firstOrNull;
-    if (tag == null) return;
-    unawaited(_askQuantity(catalog, tag, editExisting: true));
+  TextEditingController _qtyControllerFor(CartLine line) {
+    return _qtyControllers.putIfAbsent(
+      line.productId,
+      () => TextEditingController(text: Qty.milliToText(line.qtyMilli)),
+    );
+  }
+
+  void _onLineQtyChanged(SaleCatalog catalog, CartLine line, String text) {
+    final milli = Qty.tryParseMilli(text);
+    if (milli == null) return;
+    final index = _lines.indexWhere((l) => l.productId == line.productId);
+    if (index < 0) return;
+    _set(() {
+      _lines[index] = _lines[index].copyWith(
+        qtyMilli: milli <= 0 ? 1000 : milli,
+      );
+    });
   }
 
   void _removeLine(String tagId) {
+    final c = _qtyControllers.remove(tagId);
+    c?.dispose();
     _set(() => _lines.removeWhere((l) => l.productId == tagId));
+  }
+
+  void _clearAll() {
+    for (final c in _qtyControllers.values) {
+      c.dispose();
+    }
+    _qtyControllers.clear();
+    _lines.clear();
+    _discount.clear();
+    _cash.clear();
+    _reference.clear();
+    _method = PaymentMethod.cash;
+    _photoBytes = null;
+    _photoName = null;
+    _categoryId = null;
   }
 
   void _cashAdd(int cents) {
@@ -382,11 +319,47 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
   Future<void> _checkout(
     SaleCatalog catalog,
     AppProfile profile,
-    String shopId, {
-    bool fromSheet = false,
-    bool previewFirst = true,
-  }) async {
+    String shopId,
+  ) async {
     if (_saving || _lines.isEmpty) return;
+
+    // Sync the quantity fields with the cart lines before checking out.
+    for (final line in _lines) {
+      final c = _qtyControllers[line.productId];
+      if (c == null) continue;
+      final text = c.text.trim();
+      if (text.isEmpty) {
+        showAppSnackBar(
+          context,
+          'Enter a quantity for ${line.name}.',
+          error: true,
+        );
+        return;
+      }
+      final milli = Qty.tryParseMilli(text);
+      if (milli == null || milli <= 0) {
+        showAppSnackBar(
+          context,
+          'Enter a valid quantity for ${line.name}.',
+          error: true,
+        );
+        return;
+      }
+      final available = _baseRemainingMilli(catalog, line.productId);
+      if (milli > available) {
+        showAppSnackBar(
+          context,
+          'Not enough stock for ${line.name}. '
+          '${Qty.milliToText(available < 0 ? 0 : available)} ${line.unit} left.',
+          error: true,
+        );
+        return;
+      }
+      final index = _lines.indexWhere((l) => l.productId == line.productId);
+      if (index >= 0) {
+        _lines[index] = _lines[index].copyWith(qtyMilli: milli);
+      }
+    }
 
     final totals = CartTotals.calculate(
       lines: _lines,
@@ -504,22 +477,16 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
       isPreview: true,
     );
 
-    var printAfter = false;
-    if (previewFirst) {
-      if (!mounted) return;
-      final action = await showDialog<SalePreviewAction>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => SalePreviewDialog(data: preview),
-      );
-      if (!mounted || action == null || action == SalePreviewAction.edit) {
-        return;
-      }
-      printAfter = action == SalePreviewAction.print;
+    if (!mounted) return;
+    final action = await showDialog<SalePreviewAction>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => SalePreviewDialog(data: preview),
+    );
+    if (!mounted || action == null || action == SalePreviewAction.edit) {
+      return;
     }
-    if (fromSheet && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    }
+    final printAfter = action == SalePreviewAction.print;
     await _saveSale(
       catalog: catalog,
       profile: profile,
@@ -666,25 +633,6 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     assert(currency.isNotEmpty);
   }
 
-  void _openCartSheet(SaleCatalog catalog, AppProfile profile, String shopId) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) => FractionallySizedBox(
-        heightFactor: 0.94,
-        child: ValueListenableBuilder<int>(
-          valueListenable: _rev,
-          builder: (_, _, _) => SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: _buildCart(catalog, profile, shopId, inSheet: true),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(currentProfileProvider);
@@ -748,7 +696,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: area),
+                      Expanded(child: SingleChildScrollView(child: area)),
                       const SizedBox(width: 16),
                       SizedBox(
                         width: 410,
@@ -760,11 +708,17 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                   ),
                 );
               }
-              return Column(
-                children: [
-                  Expanded(child: area),
-                  _buildMobileBar(catalog, profile, effectiveShopId),
-                ],
+              return SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    area,
+                    Padding(
+                      padding: pagePadding(context),
+                      child: _buildCart(catalog, profile, effectiveShopId),
+                    ),
+                  ],
+                ),
               );
             },
           );
@@ -872,232 +826,163 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
               'Open Receipts to see them.',
             ),
           ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.all(searchControllerHeight),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.adminMode) ...[
-                  _AdminShopPicker(selected: shopId, onChanged: _selectShop),
-                  const SizedBox(height: 12),
-                ],
-                Text(
-                  widget.adminMode ? 'New sale' : 'Sell',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Tap a price tag to add it. Mix items from different '
-                  'categories in one sale.',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
-                ),
-                const SizedBox(height: 10),
-                SegmentedButton<_PickMode>(
-                  segments: const [
-                    ButtonSegment(
-                      value: _PickMode.byCategory,
-                      label: Text('By category'),
-                    ),
-                    ButtonSegment(
-                      value: _PickMode.byPrice,
-                      label: Text('By price'),
-                    ),
-                  ],
-                  selected: {_pickMode},
-                  onSelectionChanged: (value) =>
-                      setState(() => _pickMode = value.first),
-                  expandedInsets: EdgeInsets.zero,
-                ),
+        Padding(
+          padding: EdgeInsets.all(searchControllerHeight),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.adminMode) ...[
+                _AdminShopPicker(selected: shopId, onChanged: _selectShop),
                 const SizedBox(height: 12),
-                if (_pickMode == _PickMode.byCategory)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
+              ],
+              Text(
+                widget.adminMode ? 'New sale' : 'Sell',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Tap a price tag to add it. Mix items from different '
+                'categories in one sale.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<_PickMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: _PickMode.byCategory,
+                    label: Text('By category'),
+                  ),
+                  ButtonSegment(
+                    value: _PickMode.byPrice,
+                    label: Text('By price'),
+                  ),
+                ],
+                selected: {_pickMode},
+                onSelectionChanged: (value) =>
+                    setState(() => _pickMode = value.first),
+                expandedInsets: EdgeInsets.zero,
+              ),
+              const SizedBox(height: 12),
+              if (_pickMode == _PickMode.byCategory)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: const Text('All'),
+                          selected: selectedCategory == null,
+                          onSelected: (_) => setState(() => _categoryId = null),
+                        ),
+                      ),
+                      for (final c in categories)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
-                            label: const Text('All'),
-                            selected: selectedCategory == null,
+                            label: Text(c.name),
+                            selected: selectedCategory?.id == c.id,
                             onSelected: (_) =>
-                                setState(() => _categoryId = null),
+                                setState(() => _categoryId = c.id),
                           ),
                         ),
-                        for (final c in categories)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(c.name),
-                              selected: selectedCategory?.id == c.id,
-                              onSelected: (_) =>
-                                  setState(() => _categoryId = c.id),
-                            ),
-                          ),
-                      ],
-                    ),
+                    ],
                   ),
-                if (_pickMode == _PickMode.byCategory)
-                  const SizedBox(height: 12),
-                if (widget.adminMode &&
-                    tags.isNotEmpty &&
-                    tags.every(
-                      (t) =>
-                          _baseRemainingMilli(catalog, t.id) -
-                              _inCartMilli(t.id) <=
-                          0,
-                    ))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Card(
-                      color: AppColors.primarySoft,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'This shop has no stock yet. Add stock first so '
-                              'you can record a sale.',
-                            ),
-                            const SizedBox(height: 8),
-                            FilledButton.icon(
-                              key: const Key('sale_add_stock'),
-                              onPressed: () => context.go('/admin/stock'),
-                              icon: const Icon(Icons.add_box_outlined),
-                              label: const Text('Add stock'),
-                            ),
-                          ],
-                        ),
+                ),
+              if (_pickMode == _PickMode.byCategory) const SizedBox(height: 12),
+              if (widget.adminMode &&
+                  tags.isNotEmpty &&
+                  tags.every(
+                    (t) =>
+                        _baseRemainingMilli(catalog, t.id) -
+                            _inCartMilli(t.id) <=
+                        0,
+                  ))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Card(
+                    color: AppColors.primarySoft,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'This shop has no stock yet. Add stock first so '
+                            'you can record a sale.',
+                          ),
+                          const SizedBox(height: 8),
+                          FilledButton.icon(
+                            key: const Key('sale_add_stock'),
+                            onPressed: () => context.go('/admin/stock'),
+                            icon: const Icon(Icons.add_box_outlined),
+                            label: const Text('Add stock'),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                if (tags.isEmpty)
-                  EmptyView(
-                    icon: Icons.sell_outlined,
-                    title: 'No price tags for sale',
-                    message:
-                        'Ask your admin to add price tags and stock for your '
-                        'shop.',
-                    action: widget.adminMode
-                        ? FilledButton.icon(
-                            onPressed: () => context.go('/admin/categories'),
-                            icon: const Icon(Icons.add),
-                            label: const Text('Add price tags'),
-                          )
-                        : OutlinedButton.icon(
-                            onPressed: () =>
-                                ref.invalidate(saleCatalogProvider),
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Refresh'),
-                          ),
-                  )
-                else if (visible.isEmpty)
-                  const EmptyView(
-                    icon: Icons.search_off,
-                    title: 'No price tags in this category',
-                    message: 'Choose another category.',
-                  )
-                else
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final columns = constraints.maxWidth >= 760 ? 3 : 2;
-                      final width =
-                          (constraints.maxWidth - 10 * (columns - 1)) / columns;
-                      return Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          for (final tag in visible)
-                            SizedBox(
-                              width: width,
-                              child: _PriceTagCard(
-                                tag: tag,
-                                remainingMilli:
-                                    _baseRemainingMilli(catalog, tag.id) -
-                                    _inCartMilli(tag.id),
-                                currency: catalog.settings.currency,
-                                byPrice: _pickMode == _PickMode.byPrice,
-                                onTap: () => _askQuantity(catalog, tag),
-                              ),
+                ),
+              if (tags.isEmpty)
+                EmptyView(
+                  icon: Icons.sell_outlined,
+                  title: 'No price tags for sale',
+                  message:
+                      'Ask your admin to add price tags and stock for your '
+                      'shop.',
+                  action: widget.adminMode
+                      ? FilledButton.icon(
+                          onPressed: () => context.go('/admin/categories'),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add price tags'),
+                        )
+                      : OutlinedButton.icon(
+                          onPressed: () => ref.invalidate(saleCatalogProvider),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Refresh'),
+                        ),
+                )
+              else if (visible.isEmpty)
+                const EmptyView(
+                  icon: Icons.search_off,
+                  title: 'No price tags in this category',
+                  message: 'Choose another category.',
+                )
+              else
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = constraints.maxWidth >= 760 ? 3 : 2;
+                    final width =
+                        (constraints.maxWidth - 10 * (columns - 1)) / columns;
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (final tag in visible)
+                          SizedBox(
+                            width: width,
+                            child: _PriceTagCard(
+                              tag: tag,
+                              remainingMilli:
+                                  _baseRemainingMilli(catalog, tag.id) -
+                                  _inCartMilli(tag.id),
+                              currency: catalog.settings.currency,
+                              byPrice: _pickMode == _PickMode.byPrice,
+                              onTap: () => _addTag(catalog, tag),
                             ),
-                        ],
-                      );
-                    },
-                  ),
-              ],
-            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+            ],
           ),
         ),
       ],
     );
   }
 
-  Widget _buildMobileBar(
-    SaleCatalog catalog,
-    AppProfile profile,
-    String shopId,
-  ) {
-    final totals = CartTotals.calculate(
-      lines: _lines,
-      discountCents: Money.tryParseCents(_discount.text) ?? 0,
-      settings: catalog.settings,
-    );
-    final count = _lines.fold<int>(0, (sum, l) => sum + l.qtyMilli);
-    return Material(
-      elevation: 8,
-      color: Colors.white,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _lines.isEmpty
-                          ? 'No lines yet'
-                          : '${Qty.milliToText(count)} item(s) in sale',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                    Text(
-                      Formatters.money(
-                        totals.totalCents / 100,
-                        currency: catalog.settings.currency,
-                      ),
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.icon(
-                key: const Key('sale_open_cart_button'),
-                onPressed: _lines.isEmpty
-                    ? null
-                    : () => _openCartSheet(catalog, profile, shopId),
-                icon: const Icon(Icons.receipt_long),
-                label: const Text('Record sale'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCart(
-    SaleCatalog catalog,
-    AppProfile profile,
-    String shopId, {
-    bool inSheet = false,
-  }) {
+  Widget _buildCart(SaleCatalog catalog, AppProfile profile, String shopId) {
     final currency = catalog.settings.currency;
     final totals = CartTotals.calculate(
       lines: _lines,
@@ -1143,8 +1028,8 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 18),
                 child: Text(
-                  'Tap a price tag to add a line. The price fills in '
-                  'automatically; then enter the quantity.',
+                  'Tap an item to add it. Type the quantity; the amount '
+                  'updates automatically.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textMuted),
                 ),
@@ -1154,6 +1039,9 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                 _CartLineTile(
                   line: line,
                   currency: currency,
+                  qtyController: _qtyControllerFor(line),
+                  onQtyChanged: (text) =>
+                      _onLineQtyChanged(catalog, line, text),
                   onDecrease: () {
                     if (line.qtyMilli <= 1000) {
                       _removeLine(line.productId);
@@ -1163,9 +1051,12 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                           (l) => l.productId == line.productId,
                         );
                         if (index >= 0) {
+                          final next = _lines[index].qtyMilli - 1000;
                           _lines[index] = _lines[index].copyWith(
-                            qtyMilli: _lines[index].qtyMilli - 1000,
+                            qtyMilli: next,
                           );
+                          final c = _qtyControllers[line.productId];
+                          if (c != null) c.text = Qty.milliToText(next);
                         }
                       });
                     }
@@ -1190,9 +1081,10 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                         return;
                       }
                       _lines[index] = _lines[index].copyWith(qtyMilli: next);
+                      final c = _qtyControllers[line.productId];
+                      if (c != null) c.text = Qty.milliToText(next);
                     }
                   }),
-                  onEdit: () => _editLineQty(catalog, line),
                   onRemove: () => _removeLine(line.productId),
                 ),
             const Divider(height: 24),
@@ -1401,16 +1293,10 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
             ],
             const SizedBox(height: 16),
             FilledButton.icon(
-              key: const Key('sale_record_button'),
+              key: const Key('sale_preview_button'),
               onPressed: _saving || _lines.isEmpty
                   ? null
-                  : () => _checkout(
-                      catalog,
-                      profile,
-                      shopId,
-                      fromSheet: inSheet,
-                      previewFirst: false,
-                    ),
+                  : () => _checkout(catalog, profile, shopId),
               icon: _saving
                   ? const SizedBox(
                       width: 18,
@@ -1420,25 +1306,15 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                         color: Colors.white,
                       ),
                     )
-                  : const Icon(Icons.receipt_long),
+                  : const Icon(Icons.visibility_outlined),
               label: Text(
                 _saving
                     ? 'Saving...'
-                    : 'Record sale  •  ${money(totals.totalCents)}',
+                    : 'Preview receipt first  •  ${money(totals.totalCents)}',
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(height: 6),
-            OutlinedButton.icon(
-              key: const Key('sale_preview_button'),
-              onPressed: _saving || _lines.isEmpty
-                  ? null
-                  : () =>
-                        _checkout(catalog, profile, shopId, fromSheet: inSheet),
-              icon: const Icon(Icons.visibility_outlined),
-              label: const Text('Preview receipt first'),
-            ),
-            if (inSheet) const SizedBox(height: 8),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -1740,17 +1616,19 @@ class _CartLineTile extends StatelessWidget {
   const _CartLineTile({
     required this.line,
     required this.currency,
+    required this.qtyController,
+    required this.onQtyChanged,
     required this.onDecrease,
     required this.onIncrease,
-    required this.onEdit,
     required this.onRemove,
   });
 
   final CartLine line;
   final String currency;
+  final TextEditingController qtyController;
+  final ValueChanged<String> onQtyChanged;
   final VoidCallback onDecrease;
   final VoidCallback onIncrease;
-  final VoidCallback onEdit;
   final VoidCallback onRemove;
 
   @override
@@ -1790,16 +1668,21 @@ class _CartLineTile extends StatelessWidget {
             onPressed: onDecrease,
             icon: const Icon(Icons.remove_circle_outline),
           ),
-          InkWell(
-            onTap: onEdit,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              child: Text(
-                Qty.milliToText(line.qtyMilli),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  decoration: TextDecoration.underline,
+          SizedBox(
+            width: 72,
+            child: TextField(
+              key: Key('sale_line_qty_${line.productId}'),
+              controller: qtyController,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              textAlign: TextAlign.center,
+              onChanged: onQtyChanged,
+              decoration: const InputDecoration(
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 8,
                 ),
               ),
             ),

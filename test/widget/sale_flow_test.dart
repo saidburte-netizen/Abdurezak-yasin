@@ -250,26 +250,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Cake 120 ETB'), findsOneWidget);
 
-      // Tap a price tag: price is filled automatically, enter quantity.
+      // Tap a price tag: it is added to the sale; type the quantity.
       await tester.tap(find.text('Bread 20 ETB'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Price: ETB 20.00'), findsOneWidget);
-      await tester.enterText(find.byKey(const Key('sale_qty_input')), '3');
-      await tester.tap(find.byKey(const Key('sale_qty_add')));
+      await tester.enterText(find.byKey(const Key('sale_line_qty_pt-20')), '3');
       await tester.pumpAndSettle();
-      expect(find.text('3 item(s) in sale'), findsOneWidget);
+      expect(find.textContaining('Bread  ·  ETB 20.00'), findsOneWidget);
 
       // By price view.
       await tester.tap(find.text('By price'));
       await tester.pumpAndSettle();
       expect(find.text('20 ETB'), findsWidgets);
 
-      // Open the sale sheet and choose Transfer: Bank / Telebirr + reference.
-      await tester.tap(find.byKey(const Key('sale_open_cart_button')));
-      await tester.pumpAndSettle();
+      // Cart is on the front screen: choose Transfer: Bank / Telebirr + reference.
       expect(find.text('Sale lines'), findsOneWidget);
       expect(find.text('Bread 20 ETB'), findsWidgets);
       expect(find.textContaining('Bread  ·  ETB 20.00'), findsOneWidget);
+      await tester.ensureVisible(find.text('Transfer'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Transfer'));
       await tester.pumpAndSettle();
       expect(find.text('Bank'), findsOneWidget);
@@ -278,9 +276,15 @@ void main() {
       expect(find.text('Attach payment photo'), findsOneWidget);
 
       // Back to cash: enter exact cash and preview the receipt.
+      await tester.ensureVisible(find.text('Cash'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Cash'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Exact'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Exact'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('sale_preview_button')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('sale_preview_button')));
       await tester.pumpAndSettle();
@@ -322,16 +326,19 @@ void main() {
 
     await tester.tap(find.text('Bread 20 ETB'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('sale_qty_input')), '3');
-    await tester.tap(find.byKey(const Key('sale_qty_add')));
+    await tester.enterText(find.byKey(const Key('sale_line_qty_pt-20')), '3');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('sale_open_cart_button')));
+    await tester.ensureVisible(find.text('Exact'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Exact'));
     await tester.pumpAndSettle();
 
-    // Record sale once: the sale is saved and the real receipt shows at once.
-    await tester.tap(find.byKey(const Key('sale_record_button')));
+    // Preview then confirm: the sale is saved and the real receipt shows.
+    await tester.ensureVisible(find.byKey(const Key('sale_preview_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sale_preview_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('preview_confirm')));
     await tester.pumpAndSettle();
     expect(repo.calls, 1);
     final items = repo.lastPayload!['items'] as List;
@@ -368,26 +375,29 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // All categories are visible at once: take one bread and one cake.
+    // All categories are visible at once: take bread and cake.
     await tester.tap(find.text('Bread 20 ETB'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('sale_qty_input')), '2');
-    await tester.tap(find.byKey(const Key('sale_qty_add')));
+    await tester.enterText(find.byKey(const Key('sale_line_qty_pt-20')), '2');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cake 120 ETB'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('sale_qty_input')), '1');
-    await tester.tap(find.byKey(const Key('sale_qty_add')));
-    await tester.pumpAndSettle();
-    expect(find.text('3 item(s) in sale'), findsOneWidget);
+    expect(find.textContaining('Bread  ·  ETB 20.00'), findsOneWidget);
+    expect(find.textContaining('Cake  ·  ETB 120.00'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('sale_open_cart_button')));
-    await tester.pumpAndSettle();
     expect(find.text('Bread 20 ETB'), findsWidgets);
     expect(find.text('Cake 120 ETB'), findsWidgets);
+    await tester.ensureVisible(find.text('Exact'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Exact'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('sale_record_button')));
+    await tester.ensureVisible(find.byKey(const Key('sale_preview_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sale_preview_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('preview_confirm')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('preview_confirm')));
     await tester.pumpAndSettle();
 
     expect(repo.calls, 1);
