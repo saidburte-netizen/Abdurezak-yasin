@@ -56,6 +56,7 @@ await db.exec(`
   alter table storage.objects enable row level security;
   grant usage on schema storage to authenticated;
   grant select, insert, update, delete on storage.objects to authenticated;
+  grant usage, select on all sequences in schema storage to authenticated;
   grant select on storage.buckets to authenticated;
 `);
 
@@ -227,10 +228,12 @@ await expectError(`select * from public.shops`, /permission denied/i, 'anon has 
 await expectError(`select * from public.settings`, /permission denied/i, 'anon has no access to settings');
 await db.exec('reset role;');
 
-ok((await db.query(`select id from storage.buckets order by id`)).rows.length === 2,
-  'product-images and branding buckets exist');
-ok((await db.query(`select count(*)::int as n from pg_policies where schemaname='storage'`)).rows[0].n === 3,
-  'three storage write policies exist');
+ok((await db.query(`select id from storage.buckets order by id`)).rows.length === 3,
+  'product-images, branding and payment-proofs buckets exist');
+ok((await db.query(`select public from storage.buckets where id='payment-proofs'`)).rows[0].public === false,
+  'payment-proofs bucket is private');
+ok((await db.query(`select count(*)::int as n from pg_policies where schemaname='storage'`)).rows[0].n === 5,
+  'storage policies exist for product images, branding and payment proofs');
 ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,
   'RLS is enabled on every public table');
 
@@ -380,7 +383,7 @@ await asUser(CASH1, async () => {
     /only once/i, 'duplicate product lines are rejected');
   await expectError(
     `select public.create_sale('${saleArgs(SALE_SYNC, { items: [] })}'::jsonb)`,
-    /at least one product/i, 'empty sale is rejected');
+    /at least one price tag/i, 'empty sale is rejected');
 });
 
 await asUser(CASH2, async () => {
@@ -483,7 +486,9 @@ await asUser(ADMIN, async () => {
     'stock summary shows who filled the stock for the day');
   const cake = rows.find((r) => r.product_id === PROD2);
   ok(cake && Number(cake.sold) === 1 && Number(cake.voided) === 1 && Number(cake.damaged) === 1, 'stock summary shows sold, voided and damaged separately');
-  ok(cake && cake.filled_by === '', 'stock summary has no filler when nobody delivered that product');
+  ok(cake && cake.filled_by === '', 'stock summary has no filler when nobody delivered that price tag');
+  ok(bread && bread.category_name === 'Bread' && cake && cake.category_name === 'Cake',
+    'stock summary returns the category of each price tag');
   const old = (await db.query(`select * from public.stock_summary('${SHOP1}', current_date - 1)`)).rows;
   ok(old.length === 0, 'stock summary for a day with no movements is empty');
 });
@@ -495,6 +500,36 @@ await asUser(CASH1, async () => {
     'cashier sees who filled stock and the received and sold numbers');
   await expectError(`select * from public.stock_summary('${SHOP2}')`, /own shop/i,
     'cashier cannot read stock summary of another shop');
+});
+
+// Price tags, payment photo and reference (push 2) -------------------------
+const SALE_PHOTO = '33333333-3333-4333-8333-333333333333';
+await asUser(CASH1, async () => {
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE_PHOTO, { payment_method: 'bank_transfer', payment_photo_path: `${CASH2}/proof.jpg`, cash_received: '0', items: [line(PROD1, 1)] })}'::jsonb)`,
+    /not valid/i, 'a payment photo outside the cashier folder is rejected');
+  await expectError(
+    `select public.create_sale('${saleArgs(SALE_PHOTO, { payment_method: 'bank_transfer', cash_received: '0', items: [line(PROD1, 1)] })}'::jsonb)`,
+    /reference|photo/i, 'a transfer needs a reference number or a photo');
+  const photoSale = await rpc(`public.create_sale('${saleArgs(SALE_PHOTO, { payment_method: 'bank_transfer', payment_photo_path: `${CASH1}/proof.jpg`, cash_received: '0', items: [line(PROD1, 1)] })}'::jsonb)`);
+  ok(photoSale.sale.payment_method === 'bank_transfer' && photoSale.sale.payment_photo_path === `${CASH1}/proof.jpg` && photoSale.sale.payment_reference === null,
+    'a transfer sale can keep a payment photo instead of a reference');
+
+  // Private bucket: own folder is allowed, another folder is not.
+  await db.exec(`insert into storage.objects (bucket_id, name) values ('payment-proofs', '${CASH1}/proof.jpg')`);
+  ok((await db.query(`select count(*)::int as n from storage.objects where bucket_id='payment-proofs'`)).rows[0].n === 1,
+    'cashier uploads a payment photo into the private bucket');
+  await expectError(
+    `insert into storage.objects (bucket_id, name) values ('payment-proofs', '${CASH2}/proof.jpg')`,
+    /row-level security/i, 'cashier cannot upload a payment photo into another folder');
+});
+await asUser(CASH2, async () => {
+  ok((await db.query(`select count(*)::int as n from storage.objects where bucket_id='payment-proofs'`)).rows[0].n === 0,
+    'another cashier cannot read the payment photo');
+});
+await asUser(ADMIN, async () => {
+  ok((await db.query(`select count(*)::int as n from storage.objects where bucket_id='payment-proofs'`)).rows[0].n === 1,
+    'admin can read payment photos for review');
 });
 
 // Sync conflicts ------------------------------------------------------------

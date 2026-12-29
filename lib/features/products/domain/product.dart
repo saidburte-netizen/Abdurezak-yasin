@@ -100,3 +100,24 @@ class PriceHistoryEntry {
     );
   }
 }
+
+/// Builds the price tag label shown in the app, for example "Bread 20 ETB".
+/// The products table stores one row per price tag.
+String priceTagLabel({
+  required String categoryName,
+  required num price,
+  String currency = 'ETB',
+}) {
+  final whole = price == price.roundToDouble()
+      ? price.toInt().toString()
+      : price.toStringAsFixed(2);
+  return '${categoryName.trim()} $whole $currency';
+}
+
+/// The price part of a price tag, for example "20 ETB".
+String priceTagAmount(num price, {String currency = 'ETB'}) {
+  final whole = price == price.roundToDouble()
+      ? price.toInt().toString()
+      : price.toStringAsFixed(2);
+  return '$whole $currency';
+}

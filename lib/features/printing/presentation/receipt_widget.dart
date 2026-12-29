@@ -28,16 +28,22 @@ class ReceiptView extends StatelessWidget {
           color: Colors.black,
           fontSize: 12.5,
           height: 1.35,
+          fontFamily: 'Roboto',
           fontFamilyFallback: ['NotoEthiopic'],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (data.isCopy || data.isPending || data.isVoided) ...[
+            if (data.isCopy ||
+                data.isPending ||
+                data.isPreview ||
+                data.isVoided) ...[
               _Banner(
                 text: data.isVoided
                     ? 'VOIDED'
+                    : data.isPreview
+                    ? 'PREVIEW - NOT SAVED YET'
                     : data.isPending
                     ? 'PENDING - NOT SYNCED'
                     : 'COPY',

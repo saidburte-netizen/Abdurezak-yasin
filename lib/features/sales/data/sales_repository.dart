@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -61,11 +62,49 @@ class SalesRepository {
   static const String _saleSelect =
       'id, receipt_number, shop_id, cashier_id, status, subtotal, '
       'discount_amount, tax_amount, total, payment_method, payment_reference, '
-      'cash_received, change_amount, business_date, created_at, voided_at, '
-      'void_reason';
+      'payment_photo_path, cash_received, change_amount, business_date, '
+      'created_at, voided_at, void_reason';
   static const String _itemSelect =
       'sale_id, product_id, product_name, category_name, unit, quantity, '
       'unit_price, line_total';
+
+  static const String paymentProofBucket = 'payment-proofs';
+
+  /// Uploads a payment photo to the private bucket. The path starts with the
+  /// cashier id so the storage policy allows it.
+  Future<String> uploadPaymentProof({
+    required String userId,
+    required String saleId,
+    required Uint8List bytes,
+    required String extension,
+  }) async {
+    try {
+      final ext = extension.toLowerCase().replaceAll('.', '');
+      final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+      final path = '$userId/$saleId.$safeExt';
+      await _client.storage
+          .from(paymentProofBucket)
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: const FileOptions(upsert: true),
+          );
+      return path;
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
+  /// A short-lived link to view a payment photo (admin or the sale owner).
+  Future<String?> paymentProofUrl(String path) async {
+    try {
+      return await _client.storage
+          .from(paymentProofBucket)
+          .createSignedUrl(path, 300);
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Calls the `create_sale` RPC. Safe to retry with the same sale id.
   Future<SaleWithItems> createSale(Map<String, dynamic> payload) async {

@@ -8,7 +8,6 @@ import '../../../core/widgets/page_header.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../cashiers/data/cashier_repository.dart';
 import '../../categories/data/category_repository.dart';
-import '../../products/data/product_repository.dart';
 import '../../shops/data/shop_repository.dart';
 import '../../voids/data/void_repository.dart';
 import '../../voids/domain/void_request.dart';
@@ -22,7 +21,6 @@ class AdminHomeScreen extends ConsumerWidget {
     final profile = ref.watch(currentProfileProvider);
     final shops = ref.watch(shopsProvider);
     final categories = ref.watch(categoriesProvider);
-    final products = ref.watch(productsProvider);
     final cashiers = ref.watch(cashiersProvider);
     final voidRequests = ref.watch(voidRequestsProvider);
     final conflicts = ref.watch(syncConflictsProvider);
@@ -43,13 +41,6 @@ class AdminHomeScreen extends ConsumerWidget {
         path: '/admin/categories',
       ),
       _StatTileData(
-        title: 'Products',
-        value: _count(products),
-        error: products.hasError,
-        icon: Icons.inventory_2_outlined,
-        path: '/admin/products',
-      ),
-      _StatTileData(
         title: 'Cashiers',
         value: _count(cashiers),
         error: cashiers.hasError,
@@ -57,7 +48,7 @@ class AdminHomeScreen extends ConsumerWidget {
         path: '/admin/cashiers',
       ),
       _StatTileData(
-        title: 'Deliveries & stock',
+        title: 'Add stock & day stock',
         value: 'Record',
         error: false,
         icon: Icons.local_shipping_outlined,
@@ -91,7 +82,7 @@ class AdminHomeScreen extends ConsumerWidget {
                   ? 'Admin home'
                   : 'Welcome, ${profile.fullName}',
               subtitle:
-                  'Manage shops, products and cashiers, record deliveries, '
+                  'Manage shops, price tags and cashiers, add stock, '
                   'and review void requests.',
             ),
             LayoutBuilder(
@@ -131,7 +122,7 @@ class AdminHomeScreen extends ConsumerWidget {
                     const SizedBox(height: 8),
                     const Text(
                       '1. Add each shop or branch.\n'
-                      '2. Add your categories and products.\n'
+                      '2. Add your categories and price tags.\n'
                       '3. Create a cashier account for each shop.',
                       style: TextStyle(height: 1.6),
                     ),

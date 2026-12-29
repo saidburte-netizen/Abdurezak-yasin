@@ -50,6 +50,7 @@ class DayStockRow {
   const DayStockRow({
     required this.productId,
     required this.productName,
+    this.categoryName,
     required this.unit,
     required this.price,
     required this.carriedOver,
@@ -65,6 +66,7 @@ class DayStockRow {
 
   final String productId;
   final String productName;
+  final String? categoryName;
   final String unit;
   final num price;
   final num carriedOver;
@@ -83,6 +85,7 @@ class DayStockRow {
   factory DayStockRow.fromMap(Map<String, dynamic> map) => DayStockRow(
     productId: map['product_id'] as String,
     productName: (map['product_name'] as String?) ?? '',
+    categoryName: map['category_name'] as String?,
     unit: (map['unit'] as String?) ?? '',
     price: Validators.parseNumeric(map['price']),
     carriedOver: Validators.parseNumeric(map['carried_over']),

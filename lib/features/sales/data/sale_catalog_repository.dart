@@ -77,6 +77,34 @@ final saleCatalogProvider = FutureProvider.autoDispose<SaleCatalog>((ref) {
       .load(shopId: profile.shopId!, shopName: profile.shopName ?? '');
 });
 
+/// Catalog for any shop. Admins pick the shop on the sale and stock screens.
+final saleCatalogForShopProvider = FutureProvider.autoDispose
+    .family<SaleCatalog, String>((ref, shopId) {
+      if (shopId.isEmpty) {
+        return Future.value(emptySaleCatalog());
+      }
+      return ref
+          .watch(saleCatalogRepositoryProvider)
+          .load(shopId: shopId, shopName: '');
+    });
+
+/// Catalog used when no shop is chosen yet.
+SaleCatalog emptySaleCatalog() => SaleCatalog(
+  shopId: '',
+  shop: const Shop(
+    id: '',
+    name: '',
+    address: null,
+    phone: null,
+    isActive: false,
+  ),
+  products: const [],
+  categories: const [],
+  stock: const {},
+  settings: ShopSettings.defaults,
+  fromCache: false,
+);
+
 class SaleCatalogRepository {
   SaleCatalogRepository(this._client, this._db, this._settings);
 

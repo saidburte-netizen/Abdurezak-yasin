@@ -17,6 +17,7 @@ class PendingSale {
     required this.totalCents,
     required this.method,
     required this.reference,
+    this.paymentPhotoPath,
     required this.cashReceivedCents,
     required this.changeCents,
     required this.soldAt,
@@ -36,6 +37,9 @@ class PendingSale {
   final int totalCents;
   final PaymentMethod method;
   final String? reference;
+
+  /// Private storage path of an uploaded payment photo.
+  final String? paymentPhotoPath;
   final int cashReceivedCents;
   final int changeCents;
   final DateTime soldAt;
@@ -44,25 +48,27 @@ class PendingSale {
   /// enough stock). The admin reviews these.
   final String? conflictReason;
 
-  PendingSale copyWith({String? conflictReason}) => PendingSale(
-    saleId: saleId,
-    tempNumber: tempNumber,
-    shopId: shopId,
-    shopName: shopName,
-    cashierId: cashierId,
-    cashierName: cashierName,
-    items: items,
-    subtotalCents: subtotalCents,
-    discountCents: discountCents,
-    taxCents: taxCents,
-    totalCents: totalCents,
-    method: method,
-    reference: reference,
-    cashReceivedCents: cashReceivedCents,
-    changeCents: changeCents,
-    soldAt: soldAt,
-    conflictReason: conflictReason ?? this.conflictReason,
-  );
+  PendingSale copyWith({String? conflictReason, String? paymentPhotoPath}) =>
+      PendingSale(
+        saleId: saleId,
+        tempNumber: tempNumber,
+        shopId: shopId,
+        shopName: shopName,
+        cashierId: cashierId,
+        cashierName: cashierName,
+        items: items,
+        subtotalCents: subtotalCents,
+        discountCents: discountCents,
+        taxCents: taxCents,
+        totalCents: totalCents,
+        method: method,
+        reference: reference,
+        paymentPhotoPath: paymentPhotoPath ?? this.paymentPhotoPath,
+        cashReceivedCents: cashReceivedCents,
+        changeCents: changeCents,
+        soldAt: soldAt,
+        conflictReason: conflictReason ?? this.conflictReason,
+      );
 
   /// Payload for the `create_sale` RPC.
   Map<String, dynamic> toRpcPayload() => {
@@ -70,6 +76,7 @@ class PendingSale {
     'shop_id': shopId,
     'payment_method': method.dbValue,
     'payment_reference': reference,
+    'payment_photo_path': paymentPhotoPath,
     'cash_received': _cents(cashReceivedCents),
     'discount_amount': _cents(discountCents),
     'sold_at': soldAt.toUtc().toIso8601String(),
@@ -108,6 +115,7 @@ class PendingSale {
     'total_cents': totalCents,
     'method': method.dbValue,
     'reference': reference,
+    'payment_photo_path': paymentPhotoPath,
     'cash_received_cents': cashReceivedCents,
     'change_cents': changeCents,
     'sold_at': soldAt.toUtc().toIso8601String(),
@@ -132,6 +140,7 @@ class PendingSale {
       totalCents: (json['total_cents'] as num?)?.toInt() ?? 0,
       method: PaymentMethod.fromDb(json['method']),
       reference: json['reference'] as String?,
+      paymentPhotoPath: json['payment_photo_path'] as String?,
       cashReceivedCents: (json['cash_received_cents'] as num?)?.toInt() ?? 0,
       changeCents: (json['change_cents'] as num?)?.toInt() ?? 0,
       soldAt: DateTime.parse(json['sold_at'] as String).toUtc(),

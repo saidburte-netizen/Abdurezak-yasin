@@ -53,7 +53,7 @@ class ProductRepository {
           .eq('id', id)
           .maybeSingle();
       if (row == null) {
-        throw const NotFoundFailure(message: 'This product was not found.');
+        throw const NotFoundFailure(message: 'This price tag was not found.');
       }
       return Product.fromMap(row);
     } catch (error, stack) {

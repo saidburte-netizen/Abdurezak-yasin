@@ -185,6 +185,7 @@ const dayStockFixture = [
   DayStockRow(
     productId: 'pt-bread-20',
     productName: 'Bread 20 ETB',
+    categoryName: 'Bread',
     unit: 'piece',
     price: 20,
     carriedOver: 10,
@@ -200,6 +201,7 @@ const dayStockFixture = [
   DayStockRow(
     productId: 'pt-bread-50',
     productName: 'Bread 50 ETB',
+    categoryName: 'Bread',
     unit: 'piece',
     price: 50,
     carriedOver: 6,
@@ -215,6 +217,7 @@ const dayStockFixture = [
   DayStockRow(
     productId: 'pt-cake-120',
     productName: 'Cake 120 ETB',
+    categoryName: 'Cake',
     unit: 'piece',
     price: 120,
     carriedOver: 4,

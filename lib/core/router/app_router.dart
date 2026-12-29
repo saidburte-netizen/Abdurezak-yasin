@@ -10,8 +10,6 @@ import '../../features/cashiers/presentation/cashier_form_screen.dart';
 import '../../features/cashiers/presentation/cashiers_screen.dart';
 import '../../features/categories/presentation/categories_screen.dart';
 import '../../features/printing/presentation/printer_setup_screen.dart';
-import '../../features/products/presentation/product_form_screen.dart';
-import '../../features/products/presentation/products_screen.dart';
 import '../../features/receipts/presentation/admin_receipts_screen.dart';
 import '../../features/receipts/presentation/receipt_detail_screen.dart';
 import '../../features/receipts/presentation/receipts_screen.dart';
@@ -91,23 +89,18 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       // Admin
       GoRoute(path: '/admin', builder: (_, _) => const AdminHomeScreen()),
+      GoRoute(
+        path: '/admin/sale',
+        builder: (_, _) => const SaleScreen(adminMode: true),
+      ),
+      GoRoute(
+        path: '/admin/stock',
+        builder: (_, _) => const StockFillScreen(adminMode: true),
+      ),
       GoRoute(path: '/admin/shops', builder: (_, _) => const ShopsScreen()),
       GoRoute(
         path: '/admin/categories',
         builder: (_, _) => const CategoriesScreen(),
-      ),
-      GoRoute(
-        path: '/admin/products',
-        builder: (_, _) => const ProductsScreen(),
-      ),
-      GoRoute(
-        path: '/admin/products/new',
-        builder: (_, _) => const ProductFormScreen(),
-      ),
-      GoRoute(
-        path: '/admin/products/:id',
-        builder: (_, state) =>
-            ProductFormScreen(productId: state.pathParameters['id']),
       ),
       GoRoute(
         path: '/admin/cashiers',

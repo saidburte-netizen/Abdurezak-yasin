@@ -17,6 +17,7 @@ class ReceiptDialog extends ConsumerStatefulWidget {
     required this.message,
     this.messageError = false,
     this.allowPrint = true,
+    this.autoPrint = false,
     this.secondaryLabel = 'New sale',
     this.onSecondary,
   });
@@ -26,6 +27,9 @@ class ReceiptDialog extends ConsumerStatefulWidget {
   final String message;
   final bool messageError;
   final bool allowPrint;
+
+  /// When true, sends the receipt to the printer as soon as it opens.
+  final bool autoPrint;
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
 
@@ -37,6 +41,16 @@ class _ReceiptDialogState extends ConsumerState<ReceiptDialog> {
   bool _printing = false;
   bool _printed = false;
   String? _printError;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoPrint && widget.allowPrint) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _print();
+      });
+    }
+  }
 
   Future<void> _print() async {
     setState(() {

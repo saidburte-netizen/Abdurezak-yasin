@@ -59,6 +59,7 @@ class ReceiptData {
     required this.currency,
     this.isCopy = false,
     this.isPending = false,
+    this.isPreview = false,
     this.isVoided = false,
     this.voidReason,
   });
@@ -88,6 +89,9 @@ class ReceiptData {
   final String currency;
   final bool isCopy;
   final bool isPending;
+
+  /// True for the preview shown before the sale is saved.
+  final bool isPreview;
   final bool isVoided;
   final String? voidReason;
 
@@ -134,6 +138,7 @@ class ReceiptData {
     required ShopSettings settings,
     required Shop shop,
     bool isCopy = false,
+    bool isPreview = false,
   }) {
     return ReceiptData(
       brandName: settings.brandName,
@@ -144,7 +149,7 @@ class ReceiptData {
       shopName: shop.name.isNotEmpty ? shop.name : sale.shopName,
       shopAddress: shop.address,
       shopPhone: shop.phone,
-      receiptNumber: sale.tempNumber,
+      receiptNumber: isPreview ? 'PREVIEW' : sale.tempNumber,
       dateTime: sale.soldAt,
       cashierName: sale.cashierName,
       lines: sale.items.map(ReceiptLine.fromSaleItem).toList(),
@@ -160,7 +165,8 @@ class ReceiptData {
       footer: settings.receiptFooter,
       currency: settings.currency,
       isCopy: isCopy,
-      isPending: true,
+      isPending: !isPreview,
+      isPreview: isPreview,
     );
   }
 
@@ -190,6 +196,7 @@ class ReceiptData {
     currency: currency,
     isCopy: true,
     isPending: isPending,
+    isPreview: isPreview,
     isVoided: isVoided,
     voidReason: voidReason,
   );

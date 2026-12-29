@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,16 +10,18 @@ import '../../../core/errors/app_failure.dart';
 import '../../../core/formatting/formatters.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/uuid.dart';
+import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/cashier_shell.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_profile.dart';
 import '../../auth/presentation/auth_controller.dart';
-import '../../categories/domain/category.dart';
 import '../../printing/domain/receipt_data.dart';
 import '../../printing/presentation/receipt_dialog.dart';
+import '../../printing/presentation/sale_preview_dialog.dart';
 import '../../products/domain/product.dart';
+import '../../shops/data/shop_repository.dart';
 import '../data/offline_sales_store.dart';
 import '../data/sale_catalog_repository.dart';
 import '../data/sales_repository.dart';
@@ -27,39 +31,64 @@ import '../domain/money.dart';
 import '../domain/pending_sale.dart';
 import '../domain/sale.dart';
 
-/// Cashier sale screen: category tabs, search, product grid with remaining
-/// stock, cart, payment, confirm and print. Works offline.
+/// New sale for cashiers (their shop) and admins (they pick a shop).
+///
+/// Pick a price tag by category or by price, the price fills in
+/// automatically, enter the quantity and edit or remove lines. Pay by Cash
+/// or Transfer (Bank / Telebirr with a reference number or photo), then see
+/// the digital receipt preview before the sale is saved.
 class SaleScreen extends ConsumerStatefulWidget {
-  const SaleScreen({super.key});
+  const SaleScreen({super.key, this.adminMode = false});
+
+  final bool adminMode;
 
   @override
   ConsumerState<SaleScreen> createState() => _SaleScreenState();
 }
 
+enum _PickMode { byCategory, byPrice }
+
 class _SaleScreenState extends ConsumerState<SaleScreen> {
-  final TextEditingController _search = TextEditingController();
   final TextEditingController _discount = TextEditingController();
   final TextEditingController _cash = TextEditingController();
   final TextEditingController _reference = TextEditingController();
   final ValueNotifier<int> _rev = ValueNotifier<int>(0);
 
-  String _query = '';
+  _PickMode _pickMode = _PickMode.byCategory;
   String? _categoryId;
+  String? _shopId;
   PaymentMethod _method = PaymentMethod.cash;
   final List<CartLine> _lines = [];
   List<PendingSaleRow> _pendingRows = const [];
   bool _saving = false;
+
+  Uint8List? _photoBytes;
+  String? _photoName;
+  String _photoExt = 'jpg';
+
+  bool get _isTransfer => _method != PaymentMethod.cash;
 
   @override
   void initState() {
     super.initState();
     ref.read(syncControllerProvider.notifier).start();
     unawaited(_loadPending());
+    if (widget.adminMode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadFirstShop());
+    }
+  }
+
+  Future<void> _loadFirstShop() async {
+    final shops = await ref.read(shopsProvider.future);
+    if (!mounted) return;
+    final active = shops.where((s) => s.isActive).toList();
+    if (_shopId == null && active.isNotEmpty) {
+      setState(() => _shopId = active.first.id);
+    }
   }
 
   @override
   void dispose() {
-    _search.dispose();
     _discount.dispose();
     _cash.dispose();
     _reference.dispose();
@@ -83,13 +112,13 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     setState(() => _pendingRows = rows);
   }
 
-  int _baseRemainingMilli(SaleCatalog catalog, String productId) {
-    final stockMilli = ((catalog.stock[productId] ?? 0) * 1000).round();
+  int _baseRemainingMilli(SaleCatalog catalog, String tagId) {
+    final stockMilli = ((catalog.stock[tagId] ?? 0) * 1000).round();
     var reserved = 0;
     for (final row in _pendingRows) {
       if (row.hasConflict) continue;
       for (final item in row.sale.items) {
-        if (item.productId == productId) {
+        if (item.productId == tagId) {
           reserved += (item.quantity * 1000).round();
         }
       }
@@ -97,116 +126,96 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     return stockMilli - reserved;
   }
 
-  int _inCartMilli(String productId) {
+  int _inCartMilli(String tagId) {
     return _lines
-        .where((l) => l.productId == productId)
+        .where((l) => l.productId == tagId)
         .fold<int>(0, (sum, l) => sum + l.qtyMilli);
   }
 
-  List<Product> _filtered(SaleCatalog catalog) {
-    final query = _query.trim().toLowerCase();
-    return catalog.products.where((p) {
-      if (_categoryId != null && p.categoryId != _categoryId) return false;
-      if (query.isNotEmpty && !p.name.toLowerCase().contains(query)) {
-        return false;
-      }
-      return true;
-    }).toList();
-  }
-
-  void _addProduct(SaleCatalog catalog, Product product) {
-    final available = _baseRemainingMilli(catalog, product.id);
-    final inCart = _inCartMilli(product.id);
-    final unitMilli = 1000;
-    if (available <= 0) {
-      showAppSnackBar(
-        context,
-        'No stock left for ${product.name} at this shop.',
-        error: true,
-      );
-      return;
-    }
-    if (inCart + unitMilli > available) {
-      showAppSnackBar(
-        context,
-        'Not enough stock for ${product.name}. '
-        '${Qty.milliToText(available - inCart)} ${product.unit} left.',
-        error: true,
-      );
-      return;
-    }
-    _set(() {
-      final index = _lines.indexWhere((l) => l.productId == product.id);
-      if (index >= 0) {
-        _lines[index] = _lines[index].copyWith(
-          qtyMilli: _lines[index].qtyMilli + unitMilli,
-        );
-      } else {
-        _lines.add(
-          CartLine(
-            productId: product.id,
-            name: product.name,
-            categoryName: product.categoryName,
-            unit: product.unit,
-            priceCents: (product.price * 100).round(),
-            qtyMilli: unitMilli,
-          ),
-        );
-      }
+  void _selectShop(String? shopId) {
+    if (shopId == _shopId) return;
+    setState(() {
+      _shopId = shopId;
+      _clearAll();
     });
   }
 
-  void _changeQty(SaleCatalog catalog, CartLine line, int deltaMilli) {
-    final next = line.qtyMilli + deltaMilli;
-    if (next <= 0) {
-      _set(() => _lines.removeWhere((l) => l.productId == line.productId));
-      return;
-    }
-    final available = _baseRemainingMilli(catalog, line.productId);
-    if (next > available) {
+  void _clearAll() {
+    _lines.clear();
+    _discount.clear();
+    _cash.clear();
+    _reference.clear();
+    _method = PaymentMethod.cash;
+    _photoBytes = null;
+    _photoName = null;
+    _categoryId = null;
+  }
+
+  Future<void> _askQuantity(
+    SaleCatalog catalog,
+    Product tag, {
+    bool editExisting = false,
+  }) async {
+    final available = _baseRemainingMilli(catalog, tag.id);
+    final existingIndex = _lines.indexWhere((l) => l.productId == tag.id);
+    final existingMilli = existingIndex >= 0
+        ? _lines[existingIndex].qtyMilli
+        : 0;
+    final maxMilli = available + (editExisting ? existingMilli : 0);
+    if (!editExisting && available - existingMilli <= 0) {
       showAppSnackBar(
         context,
-        'Not enough stock for ${line.name}. '
-        '${Qty.milliToText(available)} ${line.unit} left.',
+        'No stock left for ${tag.name} at this shop.',
         error: true,
       );
       return;
     }
-    _set(() {
-      final index = _lines.indexWhere((l) => l.productId == line.productId);
-      if (index >= 0) {
-        _lines[index] = _lines[index].copyWith(qtyMilli: next);
-      }
-    });
-  }
-
-  Future<void> _editQty(SaleCatalog catalog, CartLine line) async {
     final controller = TextEditingController(
-      text: Qty.milliToText(line.qtyMilli),
+      text: Qty.milliToText(
+        editExisting && existingMilli > 0 ? existingMilli : 1000,
+      ),
     );
     String? errorText;
-    final available = _baseRemainingMilli(catalog, line.productId);
     final result = await showDialog<int>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Text(line.name),
+          title: Text(tag.name),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  'Price: ${Formatters.money(tag.price, currency: catalog.settings.currency)}'
+                  ' / ${tag.unit}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               TextField(
+                key: const Key('sale_qty_input'),
                 controller: controller,
                 autofocus: true,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
                 decoration: InputDecoration(
-                  labelText: 'Quantity (${line.unit})',
-                  helperText: 'Available: ${Qty.milliToText(available)}',
+                  labelText: 'Quantity (${tag.unit})',
+                  helperText:
+                      'Available: ${Qty.milliToText(maxMilli < 0 ? 0 : maxMilli)}'
+                      ' ${tag.unit}',
                   errorText: errorText,
                 ),
-                onSubmitted: (_) {},
               ),
             ],
           ),
@@ -216,6 +225,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
+              key: const Key('sale_qty_add'),
               onPressed: () {
                 final milli = Qty.tryParseMilli(controller.text);
                 if (milli == null || milli <= 0) {
@@ -224,37 +234,54 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                   );
                   return;
                 }
-                if (milli > available) {
+                if (milli > maxMilli) {
                   setDialogState(
                     () => errorText =
-                        'Not enough stock. ${Qty.milliToText(available)} left.',
+                        'Not enough stock. '
+                        '${Qty.milliToText(maxMilli < 0 ? 0 : maxMilli)} '
+                        '${tag.unit} left.',
                   );
                   return;
                 }
                 Navigator.of(dialogContext).pop(milli);
               },
-              child: const Text('Set quantity'),
+              child: Text(editExisting ? 'Update line' : 'Add to sale'),
             ),
           ],
         ),
       ),
     );
-    controller.dispose();
-    if (result == null) return;
+    if (result == null || !mounted) return;
     _set(() {
-      final index = _lines.indexWhere((l) => l.productId == line.productId);
-      if (index >= 0) {
-        _lines[index] = _lines[index].copyWith(qtyMilli: result);
+      if (existingIndex >= 0) {
+        _lines[existingIndex] = _lines[existingIndex].copyWith(
+          qtyMilli: result,
+        );
+      } else {
+        _lines.add(
+          CartLine(
+            productId: tag.id,
+            name: tag.name,
+            categoryName: tag.categoryName,
+            unit: tag.unit,
+            priceCents: (tag.price * 100).round(),
+            qtyMilli: result,
+          ),
+        );
       }
     });
   }
 
-  void _clearCart() {
-    _lines.clear();
-    _discount.clear();
-    _cash.clear();
-    _reference.clear();
-    _method = PaymentMethod.cash;
+  void _editLineQty(SaleCatalog catalog, CartLine line) {
+    final tag = catalog.products
+        .where((t) => t.id == line.productId)
+        .firstOrNull;
+    if (tag == null) return;
+    unawaited(_askQuantity(catalog, tag, editExisting: true));
+  }
+
+  void _removeLine(String tagId) {
+    _set(() => _lines.removeWhere((l) => l.productId == tagId));
   }
 
   void _cashAdd(int cents) {
@@ -262,9 +289,99 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     _set(() => _cash.text = Money.centsToText(current + cents));
   }
 
-  Future<void> _confirm(
+  Future<void> _pickPhoto() async {
+    try {
+      final file = await FilePicker.pickFile(type: FileType.image);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (mounted) {
+        setState(() {
+          _photoBytes = bytes;
+          _photoName = file.name;
+          _photoExt = file.extension ?? 'jpg';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        showAppSnackBar(
+          context,
+          'Could not open the photo picker. Try again.',
+          error: true,
+        );
+      }
+    }
+  }
+
+  void _setMethod(PaymentMethod method) {
+    _set(() {
+      _method = method;
+      if (method == PaymentMethod.cash) {
+        _reference.clear();
+        _photoBytes = null;
+        _photoName = null;
+      } else {
+        _cash.clear();
+      }
+    });
+  }
+
+  PendingSale _buildDraft({
+    required String saleId,
+    required String shopId,
+    required SaleCatalog catalog,
+    required AppProfile profile,
+    required int discountCents,
+    required int cashCents,
+    required String reference,
+    required String? photoPath,
+    required DateTime now,
+  }) {
+    final totals = CartTotals.calculate(
+      lines: _lines,
+      discountCents: discountCents,
+      settings: catalog.settings,
+    );
+    final change = CartTotals.changeCents(
+      totalCents: totals.totalCents,
+      cashReceivedCents: cashCents,
+      method: _method,
+    );
+    return PendingSale(
+      saleId: saleId,
+      tempNumber: 'PENDING-${saleId.substring(0, 4).toUpperCase()}',
+      shopId: shopId,
+      shopName: catalog.shop.name,
+      cashierId: profile.id,
+      cashierName: profile.fullName,
+      items: [
+        for (final line in _lines)
+          SaleItem(
+            productId: line.productId,
+            productName: line.name,
+            categoryName: line.categoryName ?? '',
+            unit: line.unit,
+            quantity: line.qtyMilli / 1000,
+            unitPrice: line.priceCents / 100,
+            lineTotal: line.lineTotalCents / 100,
+          ),
+      ],
+      subtotalCents: totals.subtotalCents,
+      discountCents: discountCents,
+      taxCents: totals.taxCents,
+      totalCents: totals.subtotalCents - discountCents + totals.taxCents,
+      method: _method,
+      reference: _method.isCash ? null : reference,
+      paymentPhotoPath: _method.isCash ? null : photoPath,
+      cashReceivedCents: _method.isCash ? cashCents : 0,
+      changeCents: change,
+      soldAt: now,
+    );
+  }
+
+  Future<void> _review(
     SaleCatalog catalog,
-    AppProfile profile, {
+    AppProfile profile,
+    String shopId, {
     bool fromSheet = false,
   }) async {
     if (_saving || _lines.isEmpty) return;
@@ -276,7 +393,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     );
     final currency = catalog.settings.currency;
 
-    int discountCents = 0;
+    var discountCents = 0;
     if (_discount.text.trim().isNotEmpty) {
       final parsed = Money.tryParseCents(_discount.text);
       if (parsed == null) {
@@ -337,10 +454,10 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
       cashCents = parsed;
     } else {
       reference = _reference.text.trim();
-      if (reference.isEmpty) {
+      if (reference.isEmpty && _photoBytes == null) {
         showAppSnackBar(
           context,
-          'Enter the payment reference number.',
+          'Enter the reference number or attach a payment photo.',
           error: true,
         );
         return;
@@ -353,54 +470,124 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
         );
         return;
       }
+      final online = ref.read(isOnlineProvider).value ?? true;
+      if (_photoBytes != null && !online) {
+        showAppSnackBar(
+          context,
+          'Photo upload needs internet. Enter a reference number or try '
+          'again when you are online.',
+          error: true,
+        );
+        return;
+      }
     }
 
+    final now = DateTime.now().toUtc();
+    final previewId = generateUuid();
+    final previewDraft = _buildDraft(
+      saleId: previewId,
+      shopId: shopId,
+      catalog: catalog,
+      profile: profile,
+      discountCents: discountCents,
+      cashCents: cashCents,
+      reference: reference,
+      photoPath: _photoBytes != null ? '${profile.id}/$previewId.jpg' : null,
+      now: now,
+    );
+    final preview = ReceiptData.fromPending(
+      sale: previewDraft,
+      settings: catalog.settings,
+      shop: catalog.shop,
+      isPreview: true,
+    );
+
+    if (!mounted) return;
+    final action = await showDialog<SalePreviewAction>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => SalePreviewDialog(data: preview),
+    );
+    if (!mounted || action == null || action == SalePreviewAction.edit) {
+      return;
+    }
     if (fromSheet && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }
+    await _saveSale(
+      catalog: catalog,
+      profile: profile,
+      shopId: shopId,
+      discountCents: discountCents,
+      cashCents: cashCents,
+      reference: reference,
+      currency: currency,
+      printAfter: action == SalePreviewAction.print,
+    );
+  }
 
+  Future<void> _saveSale({
+    required SaleCatalog catalog,
+    required AppProfile profile,
+    required String shopId,
+    required int discountCents,
+    required int cashCents,
+    required String reference,
+    required String currency,
+    required bool printAfter,
+  }) async {
+    if (_saving) return;
+    setState(() => _saving = true);
     final saleId = generateUuid();
     final now = DateTime.now().toUtc();
-    final change = CartTotals.changeCents(
-      totalCents: totals.totalCents,
-      cashReceivedCents: cashCents,
-      method: _method,
-    );
-    final draft = PendingSale(
+
+    final online = ref.read(isOnlineProvider).value ?? true;
+    String? photoPath;
+    if (_isTransfer && _photoBytes != null) {
+      if (!online) {
+        if (mounted) {
+          setState(() => _saving = false);
+          showAppSnackBar(
+            context,
+            'Photo upload needs internet. Enter a reference number or try '
+            'again when you are online.',
+            error: true,
+          );
+        }
+        return;
+      }
+      try {
+        photoPath = await ref
+            .read(salesRepositoryProvider)
+            .uploadPaymentProof(
+              userId: profile.id,
+              saleId: saleId,
+              bytes: _photoBytes!,
+              extension: _photoExt,
+            );
+      } catch (error) {
+        if (mounted) {
+          setState(() => _saving = false);
+          showAppSnackBar(context, mapError(error).message, error: true);
+        }
+        return;
+      }
+    }
+
+    final draft = _buildDraft(
       saleId: saleId,
-      tempNumber: 'PENDING-${saleId.substring(0, 4).toUpperCase()}',
-      shopId: profile.shopId ?? catalog.shopId,
-      shopName: catalog.shop.name,
-      cashierId: profile.id,
-      cashierName: profile.fullName,
-      items: [
-        for (final line in _lines)
-          SaleItem(
-            productId: line.productId,
-            productName: line.name,
-            categoryName: line.categoryName ?? '',
-            unit: line.unit,
-            quantity: line.qtyMilli / 1000,
-            unitPrice: line.priceCents / 100,
-            lineTotal: line.lineTotalCents / 100,
-          ),
-      ],
-      subtotalCents: totals.subtotalCents,
+      shopId: shopId,
+      catalog: catalog,
+      profile: profile,
       discountCents: discountCents,
-      taxCents: totals.taxCents,
-      totalCents: totals.subtotalCents - discountCents + totals.taxCents,
-      method: _method,
-      reference: _method.isCash ? null : reference,
-      cashReceivedCents: _method.isCash ? cashCents : 0,
-      changeCents: change,
-      soldAt: now,
+      cashCents: cashCents,
+      reference: reference,
+      photoPath: photoPath,
+      now: now,
     );
 
-    setState(() => _saving = true);
-    final online = ref.read(isOnlineProvider).value ?? true;
     SaleWithItems? saved;
     var offlineSaved = false;
-
     if (online) {
       try {
         saved = await ref
@@ -429,12 +616,13 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
 
     if (!mounted) return;
     _set(() {
-      _clearCart();
+      _clearAll();
       _saving = false;
     });
     unawaited(_loadPending());
     if (saved != null) {
       ref.invalidate(saleCatalogProvider);
+      ref.invalidate(saleCatalogForShopProvider);
       ref.invalidate(ownSalesProvider);
     }
 
@@ -452,44 +640,39 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
           );
 
     if (!mounted) return;
-
-    final String message;
-    if (offlineSaved) {
-      message =
-          'Saved on this device as ${draft.tempNumber}. It will sync '
-          'automatically when internet returns.';
-    } else {
-      message = 'Receipt ${receipt.receiptNumber} saved. Stock is updated.';
-    }
+    final message = offlineSaved
+        ? 'Saved on this device as ${draft.tempNumber}. It will sync '
+              'automatically when internet returns.'
+        : 'Receipt ${receipt.receiptNumber} saved. Stock is updated.';
 
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => ReceiptDialog(
-        title: offlineSaved ? 'Saved offline' : 'Sale complete',
+        title: offlineSaved ? 'Saved offline' : 'Sale saved',
         message: message,
         data: receipt,
         secondaryLabel: 'New sale',
+        autoPrint: printAfter,
       ),
     );
     if (mounted) unawaited(_loadPending());
-    // Currency label is used in the cart area; keep analyzer happy.
     assert(currency.isNotEmpty);
   }
 
-  void _openCartSheet(SaleCatalog catalog, AppProfile profile) {
+  void _openCartSheet(SaleCatalog catalog, AppProfile profile, String shopId) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (sheetContext) => FractionallySizedBox(
-        heightFactor: 0.92,
+        heightFactor: 0.94,
         child: ValueListenableBuilder<int>(
           valueListenable: _rev,
           builder: (_, _, _) => SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: _buildCart(catalog, profile, inSheet: true),
+            child: _buildCart(catalog, profile, shopId, inSheet: true),
           ),
         ),
       ),
@@ -499,9 +682,10 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(currentProfileProvider);
-    final catalogAsync = ref.watch(saleCatalogProvider);
     final online = ref.watch(isOnlineProvider).value ?? true;
     final syncState = ref.watch(syncControllerProvider);
+    final shellPath = widget.adminMode ? '/admin/sale' : '/cashier';
+    final effectiveShopId = widget.adminMode ? _shopId : profile?.shopId;
 
     ref.listen<SyncState>(syncControllerProvider, (prev, next) {
       if (prev?.pendingCount != next.pendingCount ||
@@ -510,77 +694,159 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
       }
     });
 
-    return CashierShell(
-      currentPath: '/cashier',
-      child: profile == null
-          ? const LoadingView()
-          : profile.shopId == null
-          ? const EmptyView(
+    Widget body;
+    if (profile == null) {
+      body = const LoadingView();
+    } else if (!widget.adminMode && profile.shopId == null) {
+      body = const EmptyView(
+        icon: Icons.storefront_outlined,
+        title: 'No shop assigned',
+        message:
+            'Your account is not linked to a shop. Ask your admin to '
+            'assign your shop, then sign in again.',
+      );
+    } else if (effectiveShopId == null || effectiveShopId.isEmpty) {
+      body = _buildAdminNoShop(profile);
+    } else {
+      final catalogAsync = widget.adminMode
+          ? ref.watch(saleCatalogForShopProvider(effectiveShopId))
+          : ref.watch(saleCatalogProvider);
+      body = AsyncValueView<SaleCatalog>(
+        value: catalogAsync,
+        onRetry: () => widget.adminMode
+            ? ref.invalidate(saleCatalogForShopProvider(effectiveShopId))
+            : ref.invalidate(saleCatalogProvider),
+        builder: (context, catalog) {
+          if (catalog.shopId.isEmpty) {
+            return const EmptyView(
               icon: Icons.storefront_outlined,
               title: 'No shop assigned',
-              message:
-                  'Your account is not linked to a shop. Ask your admin to '
-                  'assign your shop, then sign in again.',
-            )
-          : AsyncValueView<SaleCatalog>(
-              value: catalogAsync,
-              onRetry: () => ref.invalidate(saleCatalogProvider),
-              builder: (context, catalog) {
-                if (catalog.shopId.isEmpty) {
-                  return const EmptyView(
-                    icon: Icons.storefront_outlined,
-                    title: 'No shop assigned',
-                    message: 'Ask your admin to assign your shop.',
-                  );
-                }
-                return LayoutBuilder(
-                  builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 980;
-                    final offline = !online || catalog.fromCache;
-                    final productsArea = _buildProducts(
-                      context,
-                      catalog,
-                      profile,
-                      offline,
-                      syncState,
-                    );
-                    if (wide) {
-                      return Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: productsArea),
-                            const SizedBox(width: 16),
-                            SizedBox(
-                              width: 400,
-                              child: _buildCart(catalog, profile),
-                            ),
-                          ],
+              message: 'Ask your admin to assign your shop.',
+            );
+          }
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 980;
+              final offline = !online || catalog.fromCache;
+              final area = _buildPicker(
+                context,
+                catalog,
+                profile,
+                effectiveShopId,
+                offline,
+                syncState,
+              );
+              if (wide) {
+                return Padding(
+                  padding: pagePadding(context),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: area),
+                      const SizedBox(width: 16),
+                      SizedBox(
+                        width: 410,
+                        child: SingleChildScrollView(
+                          child: _buildCart(catalog, profile, effectiveShopId),
                         ),
-                      );
-                    }
-                    return Column(
-                      children: [
-                        Expanded(child: productsArea),
-                        _buildMobileBar(catalog, profile),
-                      ],
-                    );
-                  },
+                      ),
+                    ],
+                  ),
                 );
-              },
+              }
+              return Column(
+                children: [
+                  Expanded(child: area),
+                  _buildMobileBar(catalog, profile, effectiveShopId),
+                ],
+              );
+            },
+          );
+        },
+      );
+    }
+
+    return widget.adminMode
+        ? AdminShell(currentPath: shellPath, child: body)
+        : CashierShell(currentPath: shellPath, child: body);
+  }
+
+  Widget _buildAdminNoShop(AppProfile profile) {
+    final shopsAsync = ref.watch(shopsProvider);
+    return SingleChildScrollView(
+      padding: pagePadding(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('New sale', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          shopsAsync.when(
+            data: (shops) {
+              final active = shops.where((s) => s.isActive).toList();
+              if (active.isEmpty) {
+                return const EmptyView(
+                  icon: Icons.storefront_outlined,
+                  title: 'No shops yet',
+                  message: 'Add a shop first, then sell for it.',
+                );
+              }
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _shopId,
+                    decoration: const InputDecoration(
+                      labelText: 'Choose the shop for this sale',
+                      prefixIcon: Icon(Icons.storefront_outlined),
+                    ),
+                    items: [
+                      for (final s in active)
+                        DropdownMenuItem(value: s.id, child: Text(s.name)),
+                    ],
+                    onChanged: _selectShop,
+                  ),
+                ),
+              );
+            },
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, _) => const EmptyView(
+              icon: Icons.cloud_off_outlined,
+              title: 'Could not load shops',
+              message: 'Check your internet and try again.',
             ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildProducts(
+  Widget _buildPicker(
     BuildContext context,
     SaleCatalog catalog,
     AppProfile profile,
+    String shopId,
     bool offline,
     SyncState syncState,
   ) {
-    final filtered = _filtered(catalog);
+    final tags = catalog.products.where((t) => t.isActive).toList();
+    final categories = catalog.categories.where((c) => c.isActive).toList();
+    final selectedCategory =
+        categories.where((c) => c.id == _categoryId).firstOrNull ??
+        categories.firstOrNull;
+    final visible =
+        _pickMode == _PickMode.byPrice
+              ? (tags.toList()..sort((a, b) => a.price.compareTo(b.price)))
+              : tags
+                    .where(
+                      (t) => selectedCategory == null
+                          ? true
+                          : t.categoryId == selectedCategory.id,
+                    )
+                    .toList()
+          ..sort((a, b) => a.price.compareTo(b.price));
+
+    final searchControllerHeight = pagePadding(context).top;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -589,105 +855,125 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
             offline: offline,
             sync: syncState,
             onSync: () => ref.read(syncControllerProvider.notifier).syncNow(),
-            onOpenReceipts: () {
-              // Conflicts are shown on the Receipts page.
-              showAppSnackBar(
-                context,
-                '${syncState.conflictCount} sale(s) need admin review. '
-                'Open Receipts to see them.',
-              );
-            },
+            onOpenReceipts: () => showAppSnackBar(
+              context,
+              '${syncState.conflictCount} sale(s) need admin review. '
+              'Open Receipts to see them.',
+            ),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _search,
-                onChanged: (value) => setState(() => _query = value),
-                decoration: const InputDecoration(
-                  labelText: 'Search products',
-                  prefixIcon: Icon(Icons.search),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: const Text('All'),
-                        selected: _categoryId == null,
-                        onSelected: (_) => setState(() => _categoryId = null),
-                      ),
-                    ),
-                    for (final Category c in catalog.categories)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(c.name),
-                          selected: _categoryId == c.id,
-                          onSelected: (_) => setState(() => _categoryId = c.id),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
         Expanded(
-          child: catalog.products.isEmpty
-              ? EmptyView(
-                  icon: Icons.inventory_2_outlined,
-                  title: 'No products for sale',
-                  message:
-                      'Ask your admin to add products and stock for your shop.',
-                  action: OutlinedButton.icon(
-                    onPressed: () => ref.invalidate(saleCatalogProvider),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Refresh'),
-                  ),
-                )
-              : filtered.isEmpty
-              ? const EmptyView(
-                  icon: Icons.search_off,
-                  title: 'No products match',
-                  message: 'Clear the search or choose another category.',
-                )
-              : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 210,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 1.05,
-                  ),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final product = filtered[index];
-                    final remaining =
-                        _baseRemainingMilli(catalog, product.id) -
-                        _inCartMilli(product.id);
-                    return _ProductCard(
-                      product: product,
-                      remainingMilli: remaining,
-                      currency: catalog.settings.currency,
-                      onTap: () => _addProduct(catalog, product),
-                    );
-                  },
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(searchControllerHeight),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.adminMode) ...[
+                  _AdminShopPicker(selected: shopId, onChanged: _selectShop),
+                  const SizedBox(height: 12),
+                ],
+                Text(
+                  widget.adminMode ? 'New sale' : 'Sell',
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
+                const SizedBox(height: 10),
+                SegmentedButton<_PickMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: _PickMode.byCategory,
+                      label: Text('By category'),
+                    ),
+                    ButtonSegment(
+                      value: _PickMode.byPrice,
+                      label: Text('By price'),
+                    ),
+                  ],
+                  selected: {_pickMode},
+                  onSelectionChanged: (value) =>
+                      setState(() => _pickMode = value.first),
+                  expandedInsets: EdgeInsets.zero,
+                ),
+                const SizedBox(height: 12),
+                if (_pickMode == _PickMode.byCategory)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final c in categories)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(c.name),
+                              selected: selectedCategory?.id == c.id,
+                              onSelected: (_) =>
+                                  setState(() => _categoryId = c.id),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (_pickMode == _PickMode.byCategory)
+                  const SizedBox(height: 12),
+                if (tags.isEmpty)
+                  EmptyView(
+                    icon: Icons.sell_outlined,
+                    title: 'No price tags for sale',
+                    message:
+                        'Ask your admin to add price tags and stock for your '
+                        'shop.',
+                    action: OutlinedButton.icon(
+                      onPressed: () => widget.adminMode
+                          ? ref.invalidate(saleCatalogForShopProvider(shopId))
+                          : ref.invalidate(saleCatalogProvider),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Refresh'),
+                    ),
+                  )
+                else if (visible.isEmpty)
+                  const EmptyView(
+                    icon: Icons.search_off,
+                    title: 'No price tags in this category',
+                    message: 'Choose another category.',
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns = constraints.maxWidth >= 760 ? 3 : 2;
+                      final width =
+                          (constraints.maxWidth - 10 * (columns - 1)) / columns;
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final tag in visible)
+                            SizedBox(
+                              width: width,
+                              child: _PriceTagCard(
+                                tag: tag,
+                                remainingMilli:
+                                    _baseRemainingMilli(catalog, tag.id) -
+                                    _inCartMilli(tag.id),
+                                currency: catalog.settings.currency,
+                                byPrice: _pickMode == _PickMode.byPrice,
+                                onTap: () => _askQuantity(catalog, tag),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildMobileBar(SaleCatalog catalog, AppProfile profile) {
+  Widget _buildMobileBar(
+    SaleCatalog catalog,
+    AppProfile profile,
+    String shopId,
+  ) {
     final totals = CartTotals.calculate(
       lines: _lines,
       discountCents: Money.tryParseCents(_discount.text) ?? 0,
@@ -695,7 +981,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     );
     final count = _lines.fold<int>(0, (sum, l) => sum + l.qtyMilli);
     return Material(
-      elevation: 6,
+      elevation: 8,
       color: Colors.white,
       child: SafeArea(
         top: false,
@@ -710,8 +996,8 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                   children: [
                     Text(
                       _lines.isEmpty
-                          ? 'Cart is empty'
-                          : '${Qty.milliToText(count)} item(s) in cart',
+                          ? 'No lines yet'
+                          : '${Qty.milliToText(count)} item(s) in sale',
                       style: const TextStyle(
                         fontSize: 13,
                         color: AppColors.textMuted,
@@ -730,8 +1016,8 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
               FilledButton.icon(
                 onPressed: _lines.isEmpty
                     ? null
-                    : () => _openCartSheet(catalog, profile),
-                icon: const Icon(Icons.shopping_cart_checkout),
+                    : () => _openCartSheet(catalog, profile, shopId),
+                icon: const Icon(Icons.receipt_long),
                 label: const Text('Cart & pay'),
               ),
             ],
@@ -743,7 +1029,8 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
 
   Widget _buildCart(
     SaleCatalog catalog,
-    AppProfile profile, {
+    AppProfile profile,
+    String shopId, {
     bool inSheet = false,
   }) {
     final currency = catalog.settings.currency;
@@ -770,11 +1057,19 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
           children: [
             Row(
               children: [
-                Text('Cart', style: Theme.of(context).textTheme.titleMedium),
+                const Icon(
+                  Icons.shopping_basket_outlined,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Sale lines',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const Spacer(),
                 if (_lines.isNotEmpty)
                   TextButton(
-                    onPressed: _saving ? null : () => _set(_clearCart),
+                    onPressed: _saving ? null : () => _set(_clearAll),
                     child: const Text('Clear'),
                   ),
               ],
@@ -783,7 +1078,8 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 18),
                 child: Text(
-                  'Tap a product to add it to the cart.',
+                  'Tap a price tag to add a line. The price fills in '
+                  'automatically; then enter the quantity.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textMuted),
                 ),
@@ -793,14 +1089,46 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                 _CartLineTile(
                   line: line,
                   currency: currency,
-                  onDecrease: () => _changeQty(catalog, line, -1),
-                  onIncrease: () => _changeQty(catalog, line, 1),
-                  onEdit: () => _editQty(catalog, line),
-                  onRemove: () => _set(
-                    () => _lines.removeWhere(
+                  onDecrease: () {
+                    if (line.qtyMilli <= 1000) {
+                      _removeLine(line.productId);
+                    } else {
+                      _set(() {
+                        final index = _lines.indexWhere(
+                          (l) => l.productId == line.productId,
+                        );
+                        if (index >= 0) {
+                          _lines[index] = _lines[index].copyWith(
+                            qtyMilli: _lines[index].qtyMilli - 1000,
+                          );
+                        }
+                      });
+                    }
+                  },
+                  onIncrease: () => _set(() {
+                    final index = _lines.indexWhere(
                       (l) => l.productId == line.productId,
-                    ),
-                  ),
+                    );
+                    if (index >= 0) {
+                      final next = _lines[index].qtyMilli + 1000;
+                      final available = _baseRemainingMilli(
+                        catalog,
+                        line.productId,
+                      );
+                      if (next > available) {
+                        showAppSnackBar(
+                          context,
+                          'Not enough stock for ${line.name}. '
+                          '${Qty.milliToText(available)} ${line.unit} left.',
+                          error: true,
+                        );
+                        return;
+                      }
+                      _lines[index] = _lines[index].copyWith(qtyMilli: next);
+                    }
+                  }),
+                  onEdit: () => _editLineQty(catalog, line),
+                  onRemove: () => _removeLine(line.productId),
                 ),
             const Divider(height: 24),
             _TotalRow(label: 'Subtotal', value: money(totals.subtotalCents)),
@@ -813,20 +1141,13 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                 ),
                 onChanged: (_) => _set(() {}),
                 decoration: InputDecoration(
-                  labelText: 'Discount (${catalog.settings.currency})',
+                  labelText: 'Discount ($currency)',
                   isDense: true,
                   prefixIcon: const Icon(Icons.percent),
                 ),
               ),
-            ] else if ((Money.tryParseCents(_discount.text) ?? 0) > 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: _TotalRow(
-                  label: 'Discount',
-                  value: '-${money(totals.discountCents)}',
-                ),
-              ),
-            if (totals.discountCents > 0 && profile.canDiscount) ...[
+            ],
+            if (totals.discountCents > 0) ...[
               const SizedBox(height: 6),
               _TotalRow(
                 label: 'Discount',
@@ -852,47 +1173,48 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                 Text(
                   money(totals.totalCents),
                   style: const TextStyle(
-                    fontSize: 20,
+                    fontSize: 22,
                     fontWeight: FontWeight.w800,
+                    color: AppColors.primary,
                   ),
                 ),
               ],
             ),
             const Divider(height: 24),
-            Text(
-              'Payment method',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
+            Text('Payment', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            Row(
               children: [
-                for (final m in PaymentMethod.values)
-                  ChoiceChip(
-                    label: Text(m.label),
-                    selected: _method == m,
-                    onSelected: (_) => _set(() {
-                      _method = m;
-                      if (m.isCash) {
-                        _reference.clear();
-                      } else {
-                        _cash.clear();
-                      }
-                    }),
+                Expanded(
+                  child: _PaymentChoice(
+                    label: 'Cash',
+                    icon: Icons.payments_outlined,
+                    selected: !_isTransfer,
+                    onTap: () => _setMethod(PaymentMethod.cash),
                   ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _PaymentChoice(
+                    label: 'Transfer',
+                    icon: Icons.account_balance_outlined,
+                    selected: _isTransfer,
+                    onTap: () => _setMethod(
+                      _isTransfer ? _method : PaymentMethod.bankTransfer,
+                    ),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 12),
             if (_method.isCash) ...[
               TextField(
+                key: const Key('sale_cash_input'),
                 controller: _cash,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
                 onChanged: (_) => _set(() {}),
-                onSubmitted: (_) =>
-                    _confirm(catalog, profile, fromSheet: inSheet),
                 decoration: InputDecoration(
                   labelText: 'Cash received',
                   prefixText: '$currency ',
@@ -939,39 +1261,191 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                 ),
               ],
             ] else ...[
+              Wrap(
+                spacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Bank'),
+                    selected: _method == PaymentMethod.bankTransfer,
+                    onSelected: (_) => _setMethod(PaymentMethod.bankTransfer),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Telebirr'),
+                    selected: _method == PaymentMethod.telebirr,
+                    onSelected: (_) => _setMethod(PaymentMethod.telebirr),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               TextField(
+                key: const Key('sale_reference_input'),
                 controller: _reference,
                 textCapitalization: TextCapitalization.characters,
                 onChanged: (_) => _set(() {}),
-                onSubmitted: (_) =>
-                    _confirm(catalog, profile, fromSheet: inSheet),
                 decoration: const InputDecoration(
                   labelText: 'Reference number',
-                  helperText: 'From the Telebirr, CBE or bank message',
+                  helperText: 'From the bank slip or Telebirr message',
                   isDense: true,
                 ),
               ),
+              const SizedBox(height: 10),
+              if (_photoName == null)
+                OutlinedButton.icon(
+                  key: const Key('sale_attach_photo'),
+                  onPressed: _saving ? null : _pickPhoto,
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  label: const Text('Attach payment photo'),
+                )
+              else
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.check_circle_outline,
+                      color: AppColors.success,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Photo attached: $_photoName',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.success,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove photo',
+                      onPressed: _saving
+                          ? null
+                          : () => setState(() {
+                              _photoBytes = null;
+                              _photoName = null;
+                            }),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 6),
+              const Text(
+                'Add a reference number or a photo. The photo is kept in a '
+                'private bucket.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+              ),
             ],
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             FilledButton.icon(
+              key: const Key('sale_review_button'),
               onPressed: _saving || _lines.isEmpty
                   ? null
-                  : () => _confirm(catalog, profile, fromSheet: inSheet),
+                  : () => _review(catalog, profile, shopId, fromSheet: inSheet),
               icon: _saving
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
-                  : const Icon(Icons.print),
+                  : const Icon(Icons.receipt_long),
               label: Text(
                 _saving
                     ? 'Saving...'
-                    : 'Confirm & print  •  ${money(totals.totalCents)}',
+                    : 'Review receipt  •  ${money(totals.totalCents)}',
                 overflow: TextOverflow.ellipsis,
               ),
             ),
             if (inSheet) const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AdminShopPicker extends ConsumerWidget {
+  const _AdminShopPicker({required this.selected, required this.onChanged});
+
+  final String selected;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shops = ref.watch(shopsProvider);
+    return shops.when(
+      data: (list) {
+        final active = list.where((s) => s.isActive).toList();
+        return DropdownButtonFormField<String>(
+          initialValue: active.any((s) => s.id == selected) ? selected : null,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Shop for this sale',
+            prefixIcon: Icon(Icons.storefront_outlined),
+            isDense: true,
+          ),
+          items: [
+            for (final s in active)
+              DropdownMenuItem<String>(value: s.id, child: Text(s.name)),
+          ],
+          onChanged: onChanged,
+        );
+      },
+      loading: () => const LinearProgressIndicator(),
+      error: (_, _) => const Text('Could not load shops'),
+    );
+  }
+}
+
+class _PaymentChoice extends StatelessWidget {
+  const _PaymentChoice({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primarySoft : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.border,
+            width: selected ? 1.8 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 20,
+              color: selected ? AppColors.primary : AppColors.textMuted,
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: selected ? AppColors.primary : AppColors.text,
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -1064,7 +1538,7 @@ class _SyncBanner extends StatelessWidget {
     return Container(
       width: double.infinity,
       color: const Color(0xFFFFF6E5),
-      padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+      padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
       child: Wrap(
         spacing: 20,
         runSpacing: 4,
@@ -1075,17 +1549,19 @@ class _SyncBanner extends StatelessWidget {
   }
 }
 
-class _ProductCard extends StatelessWidget {
-  const _ProductCard({
-    required this.product,
+class _PriceTagCard extends StatelessWidget {
+  const _PriceTagCard({
+    required this.tag,
     required this.remainingMilli,
     required this.currency,
+    required this.byPrice,
     required this.onTap,
   });
 
-  final Product product;
+  final Product tag;
   final int remainingMilli;
   final String currency;
+  final bool byPrice;
   final VoidCallback onTap;
 
   @override
@@ -1093,8 +1569,7 @@ class _ProductCard extends StatelessWidget {
     final theme = Theme.of(context);
     final left = remainingMilli < 0 ? 0 : remainingMilli;
     final out = remainingMilli <= 0;
-    final low =
-        !out && remainingMilli <= (product.lowStockLevel * 1000).round();
+    final low = !out && remainingMilli <= (tag.lowStockLevel * 1000).round();
     final remainingColor = out
         ? AppColors.danger
         : low
@@ -1106,7 +1581,7 @@ class _ProductCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(13),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1114,12 +1589,15 @@ class _ProductCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      product.categoryName ?? '',
+                      byPrice
+                          ? (tag.categoryName ?? '')
+                          : priceTagAmount(tag.price, currency: currency),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textMuted,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.accent,
                       ),
                     ),
                   ),
@@ -1132,46 +1610,42 @@ class _ProductCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              Expanded(
-                child: Text(
-                  product.name,
+              if (byPrice)
+                Text(
+                  priceTagAmount(tag.price, currency: currency),
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primary,
+                  ),
+                )
+              else
+                Text(
+                  tag.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(fontSize: 15),
+                  style: theme.textTheme.titleMedium?.copyWith(fontSize: 16),
                 ),
-              ),
-              Text(
-                Formatters.money(product.price, currency: currency),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
-                ),
-              ),
               const SizedBox(height: 2),
-              Row(
-                children: [
-                  Icon(
-                    Icons.inventory_2_outlined,
-                    size: 14,
-                    color: remainingColor,
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      out
-                          ? 'No stock'
-                          : 'Left: ${Qty.milliToText(left)} ${product.unit}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: remainingColor,
-                      ),
-                    ),
-                  ),
-                ],
+              Text(
+                byPrice ? tag.name : 'per ${tag.unit}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                out ? 'No stock' : 'Left: ${Qty.milliToText(left)} ${tag.unit}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: remainingColor,
+                ),
               ),
             ],
           ),
@@ -1212,12 +1686,12 @@ class _CartLineTile extends StatelessWidget {
                   line.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${Money.centsToText(line.priceCents)} x '
-                  '${Qty.milliToText(line.qtyMilli)} ${line.unit}',
+                  '${Formatters.money(line.priceCents / 100, currency: currency)}'
+                  ' x ${Qty.milliToText(line.qtyMilli)} ${line.unit}',
                   style: const TextStyle(
                     fontSize: 12.5,
                     color: AppColors.textMuted,
@@ -1240,7 +1714,7 @@ class _CartLineTile extends StatelessWidget {
               child: Text(
                 Qty.milliToText(line.qtyMilli),
                 style: const TextStyle(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                   decoration: TextDecoration.underline,
                 ),
               ),
@@ -1253,11 +1727,11 @@ class _CartLineTile extends StatelessWidget {
             icon: const Icon(Icons.add_circle_outline),
           ),
           SizedBox(
-            width: 86,
+            width: 78,
             child: Text(
               Formatters.money(line.lineTotalCents / 100, currency: currency),
               textAlign: TextAlign.right,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+              style: const TextStyle(fontWeight: FontWeight.w800),
             ),
           ),
           IconButton(

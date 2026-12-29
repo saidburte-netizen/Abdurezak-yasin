@@ -1,0 +1,316 @@
+import 'package:alfiya/core/connectivity/connectivity_providers.dart';
+import 'package:alfiya/core/local/app_database.dart';
+import 'package:alfiya/core/theme/app_theme.dart';
+import 'package:alfiya/features/auth/domain/app_profile.dart';
+import 'package:alfiya/features/auth/presentation/auth_controller.dart';
+import 'package:alfiya/features/categories/data/category_repository.dart';
+import 'package:alfiya/features/categories/domain/category.dart';
+import 'package:alfiya/features/products/data/product_repository.dart';
+import 'package:alfiya/features/products/domain/product.dart';
+import 'package:alfiya/features/sales/data/offline_sales_store.dart';
+import 'package:alfiya/features/sales/data/sale_catalog_repository.dart';
+import 'package:alfiya/features/sales/data/sync_controller.dart';
+import 'package:alfiya/features/sales/presentation/sale_screen.dart';
+import 'package:alfiya/features/settings/domain/shop_settings.dart';
+import 'package:alfiya/features/shops/data/shop_repository.dart';
+import 'package:alfiya/features/shops/domain/shop.dart';
+import 'package:alfiya/features/stock/data/stock_repository.dart';
+import 'package:alfiya/features/stock/domain/stock.dart';
+import 'package:alfiya/features/stock/presentation/stock_fill_screen.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _IdleSync extends SyncController {
+  @override
+  SyncState build() => const SyncState();
+
+  @override
+  void start() {}
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<void> syncNow() async {}
+}
+
+const _cashier = AppProfile(
+  id: 'cashier-1',
+  email: 'sara@alfiya.et',
+  fullName: 'Sara Bekele',
+  role: UserRole.cashier,
+  shopId: 'shop-1',
+  shopName: 'Main shop',
+  canDiscount: true,
+  canReprint: true,
+  canFillStock: true,
+  isActive: true,
+);
+
+const _admin = AppProfile(
+  id: 'admin-1',
+  email: 'admin@alfiya.et',
+  fullName: 'Alfiya Admin',
+  role: UserRole.admin,
+  shopId: null,
+  shopName: null,
+  canDiscount: true,
+  canReprint: true,
+  canFillStock: true,
+  isActive: true,
+);
+
+const _shop = Shop(
+  id: 'shop-1',
+  name: 'Main shop',
+  address: null,
+  phone: null,
+  isActive: true,
+);
+
+const _bread = Category(
+  id: 'cat-bread',
+  name: 'Bread',
+  sortOrder: 1,
+  isActive: true,
+);
+const _cake = Category(
+  id: 'cat-cake',
+  name: 'Cake',
+  sortOrder: 2,
+  isActive: true,
+);
+
+const _tags = [
+  Product(
+    id: 'pt-20',
+    categoryId: 'cat-bread',
+    categoryName: 'Bread',
+    name: 'Bread 20 ETB',
+    price: 20,
+    unit: 'piece',
+    imageUrl: null,
+    lowStockLevel: 2,
+    isActive: true,
+  ),
+  Product(
+    id: 'pt-50',
+    categoryId: 'cat-bread',
+    categoryName: 'Bread',
+    name: 'Bread 50 ETB',
+    price: 50,
+    unit: 'piece',
+    imageUrl: null,
+    lowStockLevel: 2,
+    isActive: true,
+  ),
+  Product(
+    id: 'pt-cake',
+    categoryId: 'cat-cake',
+    categoryName: 'Cake',
+    name: 'Cake 120 ETB',
+    price: 120,
+    unit: 'piece',
+    imageUrl: null,
+    lowStockLevel: 2,
+    isActive: true,
+  ),
+];
+
+final _catalog = SaleCatalog(
+  shopId: 'shop-1',
+  shop: _shop,
+  products: _tags,
+  categories: const [_bread, _cake],
+  stock: const {'pt-20': 40, 'pt-50': 10, 'pt-cake': 3},
+  settings: ShopSettings.defaults,
+  fromCache: false,
+);
+
+const _stock = [
+  StockLine(
+    productId: 'pt-20',
+    name: 'Bread 20 ETB',
+    categoryId: 'cat-bread',
+    categoryName: 'Bread',
+    unit: 'piece',
+    price: 20,
+    imageUrl: null,
+    lowStockLevel: 2,
+    remaining: 40,
+  ),
+  StockLine(
+    productId: 'pt-50',
+    name: 'Bread 50 ETB',
+    categoryId: 'cat-bread',
+    categoryName: 'Bread',
+    unit: 'piece',
+    price: 50,
+    imageUrl: null,
+    lowStockLevel: 2,
+    remaining: 10,
+  ),
+];
+
+void main() {
+  Future<AppDatabase> setUpPhone(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    return db;
+  }
+
+  testWidgets(
+    'sale: pick a price tag, price fills in, qty, edit, payment and preview',
+    (tester) async {
+      final db = await setUpPhone(tester);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            offlineSalesStoreProvider.overrideWithValue(OfflineSalesStore(db)),
+            syncControllerProvider.overrideWith(_IdleSync.new),
+            currentProfileProvider.overrideWithValue(_cashier),
+            isOnlineProvider.overrideWith((ref) => Stream.value(true)),
+            saleCatalogProvider.overrideWith((ref) async => _catalog),
+          ],
+          child: MaterialApp(theme: buildAppTheme(), home: const SaleScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Price tags are shown by category.
+      expect(find.text('Bread 20 ETB'), findsOneWidget);
+      expect(find.text('Cake 120 ETB'), findsNothing);
+      await tester.tap(find.text('Cake'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cake 120 ETB'), findsOneWidget);
+      await tester.tap(find.text('Bread'));
+      await tester.pumpAndSettle();
+
+      // Tap a price tag: price is filled automatically, enter quantity.
+      await tester.tap(find.text('Bread 20 ETB'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Price: ETB 20.00'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('sale_qty_input')), '3');
+      await tester.tap(find.byKey(const Key('sale_qty_add')));
+      await tester.pumpAndSettle();
+      expect(find.text('3 item(s) in sale'), findsOneWidget);
+
+      // By price view.
+      await tester.tap(find.text('By price'));
+      await tester.pumpAndSettle();
+      expect(find.text('20 ETB'), findsWidgets);
+
+      // Open the cart and choose Transfer: Bank / Telebirr + reference + photo.
+      await tester.tap(find.text('Cart & pay'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sale lines'), findsOneWidget);
+      expect(find.text('Bread 20 ETB'), findsWidgets);
+      await tester.tap(find.text('Transfer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bank'), findsOneWidget);
+      expect(find.text('Telebirr'), findsOneWidget);
+      expect(find.text('Reference number'), findsOneWidget);
+      expect(find.text('Attach payment photo'), findsOneWidget);
+
+      // Back to cash: enter exact cash and review the receipt.
+      await tester.tap(find.text('Cash'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Exact'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sale_review_button')));
+      await tester.pumpAndSettle();
+
+      // Preview before saving: Edit, Confirm, Print.
+      expect(find.text('Receipt preview'), findsOneWidget);
+      expect(find.textContaining('PREVIEW - NOT SAVED YET'), findsOneWidget);
+      expect(find.byKey(const Key('preview_edit')), findsOneWidget);
+      expect(find.byKey(const Key('preview_confirm')), findsOneWidget);
+      expect(find.byKey(const Key('preview_print')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('preview_edit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Receipt preview'), findsNothing);
+      expect(find.text('Sale lines'), findsOneWidget);
+    },
+  );
+
+  testWidgets('admin sale picks a shop and can switch to by price', (
+    tester,
+  ) async {
+    final db = await setUpPhone(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          offlineSalesStoreProvider.overrideWithValue(OfflineSalesStore(db)),
+          syncControllerProvider.overrideWith(_IdleSync.new),
+          currentProfileProvider.overrideWithValue(_admin),
+          isOnlineProvider.overrideWith((ref) => Stream.value(true)),
+          shopsProvider.overrideWith((ref) async => const [_shop]),
+          saleCatalogForShopProvider.overrideWith(
+            (ref, shopId) async => _catalog,
+          ),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const SaleScreen(adminMode: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Shop for this sale'), findsOneWidget);
+    expect(find.text('Main shop'), findsWidgets);
+    expect(find.text('Bread 20 ETB'), findsOneWidget);
+    await tester.tap(find.text('By price'));
+    await tester.pumpAndSettle();
+    expect(find.text('20 ETB'), findsWidgets);
+  });
+
+  testWidgets('add stock: category, price tag, editable lines', (tester) async {
+    final db = await setUpPhone(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          currentProfileProvider.overrideWithValue(_cashier),
+          categoriesProvider.overrideWith((ref) async => const [_bread, _cake]),
+          productsProvider.overrideWith((ref) async => _tags),
+          shopStockProvider.overrideWith((ref, shopId) async => _stock),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const StockFillScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Add stock'), findsWidgets);
+    expect(find.text('Bread'), findsWidgets);
+    expect(find.text('Bread 20 ETB'), findsOneWidget);
+
+    await tester.tap(find.text('Bread 20 ETB'));
+    await tester.pumpAndSettle();
+    expect(find.text('Received lines (1)'), findsOneWidget);
+    expect(find.byKey(const Key('stock_qty_0')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('stock_qty_0')), '12');
+
+    await tester.tap(find.text('Bread 50 ETB'));
+    await tester.pumpAndSettle();
+    expect(find.text('Received lines (2)'), findsOneWidget);
+    expect(find.textContaining('Save received stock (2)'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Remove line').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Received lines (1)'), findsOneWidget);
+
+    final qty = tester.widget<TextField>(find.byKey(const Key('stock_qty_0')));
+    expect(qty.controller!.text, '12');
+  });
+}

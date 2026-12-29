@@ -34,6 +34,7 @@ class Sale {
     required this.total,
     required this.paymentMethod,
     required this.paymentReference,
+    this.paymentPhotoPath,
     required this.cashReceived,
     required this.changeAmount,
     required this.businessDate,
@@ -55,6 +56,9 @@ class Sale {
   final num total;
   final PaymentMethod paymentMethod;
   final String? paymentReference;
+
+  /// Private storage path of the payment photo (payment-proofs bucket).
+  final String? paymentPhotoPath;
   final num cashReceived;
   final num changeAmount;
   final DateTime businessDate;
@@ -88,6 +92,7 @@ class Sale {
       total: Validators.parseNumeric(map['total']),
       paymentMethod: PaymentMethod.fromDb(map['payment_method']),
       paymentReference: map['payment_reference'] as String?,
+      paymentPhotoPath: map['payment_photo_path'] as String?,
       cashReceived: Validators.parseNumeric(map['cash_received']),
       changeAmount: Validators.parseNumeric(map['change_amount']),
       businessDate: DateTime.parse(map['business_date'] as String),
@@ -114,6 +119,7 @@ class Sale {
     'total': total,
     'payment_method': paymentMethod.dbValue,
     'payment_reference': paymentReference,
+    'payment_photo_path': paymentPhotoPath,
     'cash_received': cashReceived,
     'change_amount': changeAmount,
     'business_date': businessDate.toIso8601String().substring(0, 10),

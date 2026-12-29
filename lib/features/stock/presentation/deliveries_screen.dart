@@ -370,7 +370,7 @@ class _DeliveryDialogState extends ConsumerState<_DeliveryDialog> {
     if (lines.isEmpty) {
       showAppSnackBar(
         context,
-        'Enter the delivered quantity for at least one product.',
+        'Enter the delivered quantity for at least one price tag.',
         error: true,
       );
       return;
@@ -425,9 +425,9 @@ class _DeliveryDialogState extends ConsumerState<_DeliveryDialog> {
                   isEmpty: (list) => list.isEmpty,
                   emptyBuilder: (context) => const EmptyView(
                     icon: Icons.inventory_2_outlined,
-                    title: 'No stocked products',
+                    title: 'No stocked price tags',
                     message:
-                        'Add products first. Products appear here after the '
+                        'Add price tags first. Price tags appear here after the '
                         'first delivery or when stock is set.',
                   ),
                   builder: (context, list) {
@@ -556,7 +556,7 @@ class _AdjustDialogState extends ConsumerState<_AdjustDialog> {
   Future<void> _save() async {
     final productId = _productId;
     if (productId == null) {
-      showAppSnackBar(context, 'Choose a product.', error: true);
+      showAppSnackBar(context, 'Choose a price tag.', error: true);
       return;
     }
     final qtyText = _qty.text.trim();
@@ -630,7 +630,7 @@ class _AdjustDialogState extends ConsumerState<_AdjustDialog> {
                 initialValue: selected,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                  labelText: 'Product',
+                  labelText: 'Price tag',
                   isDense: true,
                 ),
                 items: [

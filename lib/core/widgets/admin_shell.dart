@@ -19,6 +19,29 @@ class _Destination {
 const List<_Destination> _barDestinations = [
   _Destination('Home', Icons.dashboard_outlined, Icons.dashboard, '/admin'),
   _Destination(
+    'Sell',
+    Icons.point_of_sale_outlined,
+    Icons.point_of_sale,
+    '/admin/sale',
+  ),
+  _Destination(
+    'Add stock',
+    Icons.add_box_outlined,
+    Icons.add_box,
+    '/admin/stock',
+  ),
+  _Destination(
+    'Receipts',
+    Icons.receipt_long_outlined,
+    Icons.receipt_long,
+    '/admin/receipts',
+  ),
+];
+
+/// Desktop side navigation: every admin page.
+const List<_Destination> _railDestinations = [
+  ..._barDestinations,
+  _Destination(
     'Shops',
     Icons.storefront_outlined,
     Icons.storefront,
@@ -36,22 +59,11 @@ const List<_Destination> _barDestinations = [
     Icons.people,
     '/admin/cashiers',
   ),
-];
-
-/// Desktop side navigation: every admin page.
-const List<_Destination> _railDestinations = [
-  ..._barDestinations,
   _Destination(
     'Day stock',
     Icons.inventory_2_outlined,
     Icons.inventory_2,
     '/admin/deliveries',
-  ),
-  _Destination(
-    'Receipts',
-    Icons.receipt_long_outlined,
-    Icons.receipt_long,
-    '/admin/receipts',
   ),
   _Destination(
     'Voids',
@@ -91,16 +103,28 @@ class AdminShell extends ConsumerWidget {
       title: 'More',
       items: [
         MoreItem(
+          label: 'Shops',
+          subtitle: 'Branches and their phone and address',
+          icon: Icons.storefront_outlined,
+          onTap: () => context.go('/admin/shops'),
+        ),
+        MoreItem(
+          label: 'Categories & price tags',
+          subtitle: 'Bread 20 ETB, Bread 50 ETB and more',
+          icon: Icons.category_outlined,
+          onTap: () => context.go('/admin/categories'),
+        ),
+        MoreItem(
+          label: 'Cashiers',
+          subtitle: 'Create accounts, shops and permissions',
+          icon: Icons.people_outline,
+          onTap: () => context.go('/admin/cashiers'),
+        ),
+        MoreItem(
           label: 'Day stock',
           subtitle: 'Received, sold, remaining and who filled stock',
           icon: Icons.inventory_2_outlined,
           onTap: () => context.go('/admin/deliveries'),
-        ),
-        MoreItem(
-          label: 'Receipts',
-          subtitle: "All cashiers' receipts, filters and totals",
-          icon: Icons.receipt_long_outlined,
-          onTap: () => context.go('/admin/receipts'),
         ),
         MoreItem(
           label: 'Void requests',

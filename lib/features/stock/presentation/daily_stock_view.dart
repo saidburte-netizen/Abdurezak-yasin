@@ -42,7 +42,8 @@ class DailyStockView extends ConsumerWidget {
                   width: double.infinity,
                   child: DataTable(
                     columns: const [
-                      DataColumn(label: Text('Product')),
+                      DataColumn(label: Text('Price tag')),
+                      DataColumn(label: Text('Category')),
                       DataColumn(label: Text('Carried over'), numeric: true),
                       DataColumn(label: Text('Received'), numeric: true),
                       DataColumn(label: Text('Sold'), numeric: true),
@@ -58,6 +59,7 @@ class DailyStockView extends ConsumerWidget {
                         DataRow(
                           cells: [
                             DataCell(Text('${r.productName} (${r.unit})')),
+                            DataCell(Text(r.categoryName ?? '—')),
                             DataCell(Text(Formatters.quantity(r.carriedOver))),
                             DataCell(Text(Formatters.quantity(r.delivered))),
                             DataCell(Text(Formatters.quantity(r.sold))),
@@ -99,9 +101,24 @@ class DailyStockView extends ConsumerWidget {
                         Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                r.productName,
-                                style: Theme.of(context).textTheme.titleMedium,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    r.productName,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                  if (r.categoryName != null)
+                                    Text(
+                                      r.categoryName!,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                             Text(

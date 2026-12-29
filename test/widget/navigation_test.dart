@@ -91,15 +91,16 @@ void main() {
         Theme.of(barContext).navigationBarTheme.labelBehavior,
         NavigationDestinationLabelBehavior.alwaysShow,
       );
-      for (final label in ['Sell', 'Add stock', 'Receipts', 'Day report']) {
-        expect(find.text(label), findsOneWidget);
-      }
-      expect(find.text('More'), findsOneWidget);
+      final labels = bar.destinations
+          .cast<NavigationDestination>()
+          .map((d) => d.label)
+          .toList();
+      expect(labels, ['Sell', 'Add stock', 'Receipts', 'Day report', 'More']);
 
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
       expect(find.text('Daily stock'), findsWidgets);
-      expect(find.text('Printer setup'), findsOneWidget);
+      expect(find.text('Printer setup'), findsWidgets);
       expect(find.text('Sign out'), findsOneWidget);
     },
   );
