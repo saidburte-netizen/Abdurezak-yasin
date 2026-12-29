@@ -9,7 +9,9 @@ import 'package:alfiya/features/products/data/product_repository.dart';
 import 'package:alfiya/features/products/domain/product.dart';
 import 'package:alfiya/features/sales/data/offline_sales_store.dart';
 import 'package:alfiya/features/sales/data/sale_catalog_repository.dart';
+import 'package:alfiya/features/sales/data/sales_repository.dart';
 import 'package:alfiya/features/sales/data/sync_controller.dart';
+import 'package:alfiya/features/sales/domain/sale.dart';
 import 'package:alfiya/features/sales/presentation/sale_screen.dart';
 import 'package:alfiya/features/settings/domain/shop_settings.dart';
 import 'package:alfiya/features/shops/data/shop_repository.dart';
@@ -21,6 +23,55 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Returns a saved sale with a real receipt number, like `create_sale` does.
+class _FakeSalesRepository implements SalesRepository {
+  int calls = 0;
+  Map<String, dynamic>? lastPayload;
+
+  @override
+  Future<SaleWithItems> createSale(Map<String, dynamic> payload) async {
+    calls++;
+    lastPayload = payload;
+    return SaleWithItems(
+      sale: Sale(
+        id: payload['id'] as String,
+        receiptNumber: 'R-261229-TEST-0001',
+        shopId: 'shop-1',
+        cashierId: 'cashier-1',
+        isVoided: false,
+        subtotal: 60,
+        discountAmount: 0,
+        taxAmount: 0,
+        total: 60,
+        paymentMethod: PaymentMethod.cash,
+        paymentReference: null,
+        cashReceived: 60,
+        changeAmount: 0,
+        businessDate: DateTime(2026, 12, 29),
+        createdAt: DateTime.utc(2026, 12, 29, 8),
+        voidedAt: null,
+        voidReason: null,
+        cashierName: 'Sara Bekele',
+        shopName: 'Main shop',
+      ),
+      items: const [
+        SaleItem(
+          productId: 'pt-20',
+          productName: 'Bread 20 ETB',
+          categoryName: 'Bread',
+          unit: 'piece',
+          quantity: 3,
+          unitPrice: 20,
+          lineTotal: 60,
+        ),
+      ],
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _IdleSync extends SyncController {
   @override
@@ -240,6 +291,50 @@ void main() {
       expect(find.text('Sale lines'), findsOneWidget);
     },
   );
+
+  testWidgets('sale: confirm saves the sale and shows the receipt', (
+    tester,
+  ) async {
+    final db = await setUpPhone(tester);
+    final repo = _FakeSalesRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          offlineSalesStoreProvider.overrideWithValue(OfflineSalesStore(db)),
+          syncControllerProvider.overrideWith(_IdleSync.new),
+          currentProfileProvider.overrideWithValue(_cashier),
+          isOnlineProvider.overrideWith((ref) => Stream.value(true)),
+          saleCatalogProvider.overrideWith((ref) async => _catalog),
+          salesRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp(theme: buildAppTheme(), home: const SaleScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Bread 20 ETB'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('sale_qty_input')), '3');
+    await tester.tap(find.byKey(const Key('sale_qty_add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cart & pay'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Exact'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sale_review_button')));
+    await tester.pumpAndSettle();
+
+    // Confirm once: the sale is saved and the real receipt is shown.
+    await tester.tap(find.byKey(const Key('preview_confirm')));
+    await tester.pumpAndSettle();
+    expect(repo.calls, 1);
+    final items = repo.lastPayload!['items'] as List;
+    expect(items.first, {'product_id': 'pt-20', 'quantity': '3.000'});
+    expect(find.text('Sale saved'), findsOneWidget);
+    expect(find.textContaining('R-261229-TEST-0001'), findsWidgets);
+    expect(find.text('New sale'), findsOneWidget);
+  });
 
   testWidgets('admin sale picks a shop and can switch to by price', (
     tester,

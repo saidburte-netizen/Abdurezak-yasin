@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/errors/app_failure.dart';
@@ -82,21 +83,34 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const PageHeader(
+            PageHeader(
               title: 'Deliveries and stock',
               subtitle:
                   'Record deliveries, see what was sold and what is left, and '
                   'check every stock movement.',
+              actions: [
+                FilledButton.icon(
+                  key: const Key('deliveries_add_stock'),
+                  onPressed: () => context.push('/admin/stock'),
+                  icon: const Icon(Icons.add_box_outlined),
+                  label: const Text('Add stock'),
+                ),
+              ],
             ),
             Expanded(
               child: AsyncValueView<List<Shop>>(
                 value: shopsAsync,
                 onRetry: () => ref.invalidate(shopsProvider),
                 isEmpty: (list) => list.isEmpty,
-                emptyBuilder: (context) => const EmptyView(
+                emptyBuilder: (context) => EmptyView(
                   icon: Icons.storefront_outlined,
                   title: 'No shops yet',
                   message: 'Add a shop first, then record deliveries here.',
+                  action: FilledButton.icon(
+                    onPressed: () => context.go('/admin/shops'),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add shop'),
+                  ),
                 ),
                 builder: (context, shops) {
                   final active = shops.where((s) => s.isActive).toList();

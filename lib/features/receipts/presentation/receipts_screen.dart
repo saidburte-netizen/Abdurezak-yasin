@@ -108,6 +108,12 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
               title: 'My receipts',
               subtitle: 'Your sales, newest first. Tap a receipt to view it.',
               actions: [
+                FilledButton.icon(
+                  key: const Key('receipts_new_sale'),
+                  onPressed: () => context.go('/cashier'),
+                  icon: const Icon(Icons.point_of_sale),
+                  label: const Text('New sale'),
+                ),
                 OutlinedButton.icon(
                   onPressed: () {
                     ref.invalidate(ownSalesProvider);
@@ -124,10 +130,15 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
                 onRetry: () => ref.invalidate(ownSalesProvider),
                 builder: (context, list) {
                   if (list.isEmpty && _pending.isEmpty) {
-                    return const EmptyView(
+                    return EmptyView(
                       icon: Icons.receipt_long_outlined,
                       title: 'No receipts yet',
                       message: 'Your sales will appear here after you sell.',
+                      action: FilledButton.icon(
+                        onPressed: () => context.go('/cashier'),
+                        icon: const Icon(Icons.point_of_sale),
+                        label: const Text('Create sale'),
+                      ),
                     );
                   }
                   return ListView(

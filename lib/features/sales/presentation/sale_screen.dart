@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/connectivity/connectivity_providers.dart';
@@ -784,10 +785,15 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
             data: (shops) {
               final active = shops.where((s) => s.isActive).toList();
               if (active.isEmpty) {
-                return const EmptyView(
+                return EmptyView(
                   icon: Icons.storefront_outlined,
                   title: 'No shops yet',
                   message: 'Add a shop first, then sell for it.',
+                  action: FilledButton.icon(
+                    onPressed: () => context.go('/admin/shops'),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add shop'),
+                  ),
                 );
               }
               return Card(
@@ -920,13 +926,18 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                     message:
                         'Ask your admin to add price tags and stock for your '
                         'shop.',
-                    action: OutlinedButton.icon(
-                      onPressed: () => widget.adminMode
-                          ? ref.invalidate(saleCatalogForShopProvider(shopId))
-                          : ref.invalidate(saleCatalogProvider),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Refresh'),
-                    ),
+                    action: widget.adminMode
+                        ? FilledButton.icon(
+                            onPressed: () => context.go('/admin/categories'),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add price tags'),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: () =>
+                                ref.invalidate(saleCatalogProvider),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Refresh'),
+                          ),
                   )
                 else if (visible.isEmpty)
                   const EmptyView(

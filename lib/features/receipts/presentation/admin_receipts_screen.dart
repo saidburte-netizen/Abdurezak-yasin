@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/formatting/formatters.dart';
@@ -77,6 +78,12 @@ class _AdminReceiptsScreenState extends ConsumerState<AdminReceiptsScreen> {
               title: 'Receipts',
               subtitle: "All cashiers' receipts, with filters and totals.",
               actions: [
+                FilledButton.icon(
+                  key: const Key('admin_receipts_new_sale'),
+                  onPressed: () => context.go('/admin/sale'),
+                  icon: const Icon(Icons.point_of_sale),
+                  label: const Text('New sale'),
+                ),
                 OutlinedButton.icon(
                   onPressed: () => ref.invalidate(allSalesProvider(_filter)),
                   icon: const Icon(Icons.refresh),
@@ -179,10 +186,15 @@ class _AdminReceiptsScreenState extends ConsumerState<AdminReceiptsScreen> {
                 value: sales,
                 onRetry: () => ref.invalidate(allSalesProvider(_filter)),
                 isEmpty: (list) => list.isEmpty,
-                emptyBuilder: (context) => const EmptyView(
+                emptyBuilder: (context) => EmptyView(
                   icon: Icons.receipt_long_outlined,
                   title: 'No receipts',
                   message: 'No sales match these filters.',
+                  action: FilledButton.icon(
+                    onPressed: () => context.go('/admin/sale'),
+                    icon: const Icon(Icons.point_of_sale),
+                    label: const Text('Create sale'),
+                  ),
                 ),
                 builder: (context, list) {
                   final total = list.fold<double>(

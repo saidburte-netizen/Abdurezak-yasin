@@ -121,6 +121,12 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
                     'Live sales, cash and transfer, stock, low stock, '
                     'cashiers and recent receipts.',
                 actions: [
+                  FilledButton.icon(
+                    key: const Key('dashboard_new_sale'),
+                    onPressed: () => context.go('/admin/sale'),
+                    icon: const Icon(Icons.point_of_sale),
+                    label: const Text('New sale'),
+                  ),
                   _LiveBadge(
                     live: _live,
                     updatedAt: _updatedAt,
@@ -158,6 +164,8 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
                 loadingLabel: 'Loading the dashboard...',
                 builder: (context, data) => _DashboardBody(snapshot: data),
               ),
+              const SizedBox(height: 16),
+              const _QuickActions(),
               const SizedBox(height: 16),
               _ManageCard(
                 shopsCount: shops.length,
@@ -901,6 +909,70 @@ class _ManageCard extends StatelessWidget {
       data: (items) => '${items.length} $word',
       loading: () => 'Loading...',
       error: (_, _) => 'Could not load',
+    );
+  }
+}
+
+class _QuickActions extends StatelessWidget {
+  const _QuickActions();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      key: const Key('dashboard_quick_actions'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Create and add', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton.icon(
+                  key: const Key('quick_new_sale'),
+                  onPressed: () => context.go('/admin/sale'),
+                  icon: const Icon(Icons.point_of_sale),
+                  label: const Text('Create sale'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('quick_add_stock'),
+                  onPressed: () => context.go('/admin/stock'),
+                  icon: const Icon(Icons.add_box_outlined),
+                  label: const Text('Add stock'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('quick_add_shop'),
+                  onPressed: () => context.go('/admin/shops'),
+                  icon: const Icon(Icons.add_business_outlined),
+                  label: const Text('Add shop'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('quick_add_price_tag'),
+                  onPressed: () => context.go('/admin/categories'),
+                  icon: const Icon(Icons.sell_outlined),
+                  label: const Text('Add price tag'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('quick_add_cashier'),
+                  onPressed: () => context.go('/admin/cashiers'),
+                  icon: const Icon(Icons.person_add_alt),
+                  label: const Text('Add cashier'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('quick_record_delivery'),
+                  onPressed: () => context.go('/admin/deliveries'),
+                  icon: const Icon(Icons.local_shipping_outlined),
+                  label: const Text('Record delivery'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/errors/app_failure.dart';
@@ -174,10 +175,15 @@ class _StockFillScreenState extends ConsumerState<StockFillScreen> {
             'Ask your admin if you need it.',
       );
     } else if (shopId == null || shopId.isEmpty) {
-      body = const EmptyView(
+      body = EmptyView(
         icon: Icons.storefront_outlined,
-        title: 'Choose a shop',
+        title: 'No shops yet',
         message: 'Add a shop first, then add stock for it.',
+        action: FilledButton.icon(
+          onPressed: () => context.go('/admin/shops'),
+          icon: const Icon(Icons.add),
+          label: const Text('Add shop'),
+        ),
       );
     } else {
       body = _buildEditor(context, shopId);
@@ -234,12 +240,20 @@ class _StockFillScreenState extends ConsumerState<StockFillScreen> {
       emptyBuilder: (context) => EmptyView(
         icon: Icons.category_outlined,
         title: 'No categories yet',
-        message: 'Ask your admin to add categories and price tags first.',
-        action: OutlinedButton.icon(
-          onPressed: () => ref.invalidate(categoriesProvider),
-          icon: const Icon(Icons.refresh),
-          label: const Text('Refresh'),
-        ),
+        message: widget.adminMode
+            ? 'Add a category, then add price tags to it.'
+            : 'Ask your admin to add categories and price tags first.',
+        action: widget.adminMode
+            ? FilledButton.icon(
+                onPressed: () => context.go('/admin/categories'),
+                icon: const Icon(Icons.add),
+                label: const Text('Add category'),
+              )
+            : OutlinedButton.icon(
+                onPressed: () => ref.invalidate(categoriesProvider),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh'),
+              ),
       ),
       builder: (context, categories) {
         final active = categories.where((c) => c.isActive).toList();
@@ -253,10 +267,19 @@ class _StockFillScreenState extends ConsumerState<StockFillScreen> {
               value: tagsAsync,
               onRetry: () => ref.invalidate(productsProvider),
               isEmpty: (list) => list.where((p) => p.isActive).isEmpty,
-              emptyBuilder: (context) => const EmptyView(
+              emptyBuilder: (context) => EmptyView(
                 icon: Icons.sell_outlined,
                 title: 'No price tags yet',
-                message: 'Ask your admin to add price tags to each category.',
+                message: widget.adminMode
+                    ? 'Add a price tag to a category first.'
+                    : 'Ask your admin to add price tags to each category.',
+                action: widget.adminMode
+                    ? FilledButton.icon(
+                        onPressed: () => context.go('/admin/categories'),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add price tag'),
+                      )
+                    : null,
               ),
               builder: (context, tags) {
                 final activeTags = tags.where((p) => p.isActive).toList();
@@ -295,10 +318,20 @@ class _StockFillScreenState extends ConsumerState<StockFillScreen> {
                     ),
                     const SizedBox(height: 12),
                     if (inCategory.isEmpty)
-                      const EmptyView(
+                      EmptyView(
                         icon: Icons.sell_outlined,
                         title: 'No price tags in this category',
-                        message: 'Ask your admin to add a price tag first.',
+                        message: widget.adminMode
+                            ? 'Add a price tag to this category first.'
+                            : 'Ask your admin to add a price tag first.',
+                        action: widget.adminMode
+                            ? FilledButton.icon(
+                                onPressed: () =>
+                                    context.go('/admin/categories'),
+                                icon: const Icon(Icons.add),
+                                label: const Text('Add price tag'),
+                              )
+                            : null,
                       )
                     else
                       LayoutBuilder(
