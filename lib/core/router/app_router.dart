@@ -9,7 +9,11 @@ import '../../features/cashiers/presentation/cashier_detail_screen.dart';
 import '../../features/cashiers/presentation/cashier_form_screen.dart';
 import '../../features/cashiers/presentation/cashiers_screen.dart';
 import '../../features/categories/presentation/categories_screen.dart';
+import '../../features/history/presentation/history_screen.dart';
 import '../../features/money/presentation/money_screen.dart';
+import '../../features/outdoor/presentation/outdoor_report_screen.dart';
+import '../../features/outdoor/presentation/outdoor_shop_detail_screen.dart';
+import '../../features/outdoor/presentation/outdoor_shops_screen.dart';
 import '../../features/printing/presentation/printer_setup_screen.dart';
 import '../../features/receipts/presentation/admin_receipts_screen.dart';
 import '../../features/receipts/presentation/receipt_detail_screen.dart';
@@ -144,6 +148,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/admin/money',
         builder: (_, _) => const MoneyScreen(adminMode: true),
       ),
+      GoRoute(
+        path: '/admin/outdoor',
+        builder: (_, _) => const OutdoorShopsScreen(),
+      ),
+      GoRoute(
+        path: '/admin/outdoor/report',
+        builder: (_, _) => const OutdoorReportScreen(),
+      ),
+      GoRoute(
+        path: '/admin/outdoor/:id',
+        builder: (_, state) =>
+            OutdoorShopDetailScreen(shopId: state.pathParameters['id']!),
+      ),
+      GoRoute(path: '/admin/history', builder: (_, _) => const HistoryScreen()),
       GoRoute(
         path: '/admin/reports',
         builder: (_, _) => const AdminReportsScreen(),

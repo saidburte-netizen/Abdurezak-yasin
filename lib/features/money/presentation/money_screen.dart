@@ -12,6 +12,7 @@ import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/cashier_shell.dart';
 import '../../../core/widgets/page_header.dart';
+import '../../../core/widgets/record_menu.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_profile.dart';
@@ -147,6 +148,51 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
     if (message != null) showAppSnackBar(context, message);
     ref.invalidate(moneyEntriesProvider(_filter));
     await _loadPending();
+  }
+
+  Future<void> _editEntry(MoneyEntry entry) async {
+    final profile = ref.read(currentProfileProvider);
+    if (profile == null) return;
+    final shops = ref.read(shopsProvider).value ?? const <Shop>[];
+    final message = await showDialog<String>(
+      context: context,
+      builder: (_) => _AddMoneyDialog(
+        type: entry.entryType,
+        profile: profile,
+        adminMode: widget.adminMode,
+        shops: shops,
+        defaultShopId: entry.shopId,
+        entry: entry,
+      ),
+    );
+    if (!mounted) return;
+    if (message != null) showAppSnackBar(context, message);
+    ref.invalidate(moneyEntriesProvider);
+    await _loadPending();
+  }
+
+  Future<void> _deleteEntry(MoneyEntry entry) async {
+    final reason = await showDeleteReasonDialog(
+      context,
+      title: 'Delete this ${entry.entryType.label.toLowerCase()}?',
+      message:
+          '${entry.reason}  •  ${Formatters.money(entry.amount)}. It leaves '
+          'lists and totals and stays in History.',
+    );
+    if (reason == null || !mounted) return;
+    try {
+      await ref.read(moneyRepositoryProvider).deleteEntry(entry.id, reason);
+      if (!mounted) return;
+      ref.invalidate(moneyEntriesProvider);
+      showAppSnackBar(
+        context,
+        'Entry deleted. You can restore it from History.',
+      );
+    } catch (error) {
+      if (mounted) {
+        showAppSnackBar(context, mapError(error).message, error: true);
+      }
+    }
   }
 
   Future<void> _voidEntry(MoneyEntry entry) async {
@@ -524,6 +570,12 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
                               !entry.isVoided &&
                               !entry.isPending,
                           onVoid: () => _voidEntry(entry),
+                          onEdit: widget.adminMode && !entry.isPending
+                              ? () => _editEntry(entry)
+                              : null,
+                          onDelete: widget.adminMode && !entry.isPending
+                              ? () => _deleteEntry(entry)
+                              : null,
                         ),
                       ),
                   if (profile == null)
@@ -606,12 +658,16 @@ class _MoneyEntryCard extends StatelessWidget {
     required this.showShop,
     required this.canVoid,
     required this.onVoid,
+    this.onEdit,
+    this.onDelete,
   });
 
   final MoneyEntry entry;
   final bool showShop;
   final bool canVoid;
   final VoidCallback onVoid;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -731,6 +787,12 @@ class _MoneyEntryCard extends StatelessWidget {
                     onPressed: onVoid,
                     child: const Text('Void'),
                   ),
+                if (onEdit != null && onDelete != null)
+                  RecordMenuButton(
+                    menuKey: Key('money_menu_${entry.id}'),
+                    onEdit: onEdit!,
+                    onDelete: onDelete!,
+                  ),
               ],
             ),
           ],
@@ -747,6 +809,7 @@ class _AddMoneyDialog extends ConsumerStatefulWidget {
     required this.adminMode,
     required this.shops,
     this.defaultShopId,
+    this.entry,
   });
 
   final MoneyEntryType type;
@@ -754,6 +817,7 @@ class _AddMoneyDialog extends ConsumerStatefulWidget {
   final bool adminMode;
   final List<Shop> shops;
   final String? defaultShopId;
+  final MoneyEntry? entry;
 
   @override
   ConsumerState<_AddMoneyDialog> createState() => _AddMoneyDialogState();
@@ -766,10 +830,24 @@ class _AddMoneyDialogState extends ConsumerState<_AddMoneyDialog> {
   String? _shopId;
   String? _error;
   bool _saving = false;
+  DateTime? _date;
 
   @override
   void initState() {
     super.initState();
+    final entry = widget.entry;
+    if (entry != null) {
+      _amount.text = entry.amount == entry.amount.roundToDouble()
+          ? entry.amount.toInt().toString()
+          : '${entry.amount}';
+      _reason.text = entry.reason;
+      _paidBy = entry.paidBy;
+      _date = DateTime(
+        entry.businessDate.year,
+        entry.businessDate.month,
+        entry.businessDate.day,
+      );
+    }
     final active = widget.shops.where((s) => s.isActive).toList();
     if (widget.adminMode) {
       _shopId =
@@ -827,6 +905,39 @@ class _AddMoneyDialogState extends ConsumerState<_AddMoneyDialog> {
         shopName = s.name;
         break;
       }
+    }
+    final editing = widget.entry;
+    if (editing != null) {
+      final day = _date ?? DateTime.now();
+      final dateText =
+          '${day.year.toString().padLeft(4, '0')}-'
+          '${day.month.toString().padLeft(2, '0')}-'
+          '${day.day.toString().padLeft(2, '0')}';
+      setState(() {
+        _saving = true;
+        _error = null;
+      });
+      try {
+        await ref.read(moneyRepositoryProvider).editEntry({
+          'id': editing.id,
+          'shop_id': shopId,
+          'entry_type': widget.type.dbValue,
+          'amount': Money.centsToText(cents),
+          'reason': reason,
+          'paid_by': _paidBy.dbValue,
+          'business_date': dateText,
+        });
+        if (!mounted) return;
+        Navigator.of(context).pop('Entry updated.');
+      } catch (error) {
+        if (mounted) {
+          setState(() {
+            _saving = false;
+            _error = mapError(error).message;
+          });
+        }
+      }
+      return;
     }
     setState(() {
       _saving = true;
@@ -895,6 +1006,25 @@ class _AddMoneyDialogState extends ConsumerState<_AddMoneyDialog> {
               'separate from sales.',
               style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
             ),
+            if (widget.entry != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('money_edit_date'),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _date ?? DateTime.now(),
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime.now().add(const Duration(days: 366)),
+                  );
+                  if (picked != null && mounted) setState(() => _date = picked);
+                },
+                icon: const Icon(Icons.event, size: 18),
+                label: Text(
+                  'Date: ${Formatters.dateOnly(_date ?? DateTime.now())}',
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             TextField(
               key: const Key('money_amount'),

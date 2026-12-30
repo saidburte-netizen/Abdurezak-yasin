@@ -143,6 +143,8 @@ class ReceiptPdfBuilder {
                 banner('VOIDED')
               else if (data.isPending)
                 banner('PENDING - NOT SYNCED')
+              else if (data.isEdited)
+                banner(data.isCopy ? 'EDITED - COPY' : 'EDITED')
               else if (data.isCopy)
                 banner('COPY'),
               if (logoBytes != null)

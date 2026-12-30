@@ -8,15 +8,19 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/page_header.dart';
+import '../../../core/widgets/record_menu.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../sales/data/sale_catalog_repository.dart';
 import '../../sales/domain/money.dart';
 import '../../shops/data/shop_repository.dart';
 import '../../shops/domain/shop.dart';
+import '../../history/data/history_repository.dart';
+import '../../history/domain/history_entry.dart';
 import '../data/stock_repository.dart';
 import '../domain/stock.dart';
 import 'daily_stock_view.dart';
+import 'stock_edit_dialogs.dart';
 
 /// Admin page: deliveries and stock ledger.
 ///
@@ -46,7 +50,9 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
   void _refreshAll(String shopId) {
     ref.invalidate(shopStockProvider(shopId));
     ref.invalidate(dayStockProvider);
-    ref.invalidate(stockMovementsProvider);
+    ref.invalidate(stockMovementsProvider(shopId));
+    ref.invalidate(stockDeliveriesProvider(shopId));
+    ref.invalidate(stockEntriesProvider(shopId));
     ref.invalidate(saleCatalogProvider);
   }
 
@@ -164,6 +170,11 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                                 label: Text('Ledger'),
                                 icon: Icon(Icons.history),
                               ),
+                              ButtonSegment(
+                                value: 2,
+                                label: Text('Entries'),
+                                icon: Icon(Icons.list_alt),
+                              ),
                             ],
                             selected: {_tab},
                             onSelectionChanged: (s) =>
@@ -224,7 +235,12 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                                 shopId: shopId,
                                 dateKey: '$shopId|${Formatters.isoDate(_date)}',
                               )
-                            : _Ledger(shopId: shopId),
+                            : _tab == 1
+                            ? _Ledger(shopId: shopId)
+                            : _EntriesList(
+                                shopId: shopId,
+                                onChanged: () => _refreshAll(shopId),
+                              ),
                       ),
                     ],
                   );
@@ -738,6 +754,241 @@ class _AdjustDialogState extends ConsumerState<_AdjustDialog> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Saved stock deliveries and manual stock entries with an admin three-dot
+/// menu on each record. Editing or deleting corrects stock and totals.
+class _EntriesList extends ConsumerWidget {
+  const _EntriesList({required this.shopId, required this.onChanged});
+
+  final String shopId;
+  final VoidCallback onChanged;
+
+  Future<void> _editDelivery(
+    BuildContext context,
+    WidgetRef ref,
+    StockDeliveryRecord delivery,
+  ) async {
+    final message = await showStockDeliveryEditDialog(context, ref, delivery);
+    if (message != null && context.mounted) {
+      onChanged();
+      showAppSnackBar(context, message);
+    }
+  }
+
+  Future<void> _editEntry(
+    BuildContext context,
+    WidgetRef ref,
+    StockEntryRecord entry,
+  ) async {
+    final message = await showStockEntryEditDialog(context, ref, entry);
+    if (message != null && context.mounted) {
+      onChanged();
+      showAppSnackBar(context, message);
+    }
+  }
+
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    String entity,
+    String id,
+    String label,
+  ) async {
+    final reason = await showDeleteReasonDialog(
+      context,
+      title: 'Delete this $label?',
+      message:
+          'Stock is corrected and every total changes. It stays in History '
+          'and can be restored.',
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await ref
+          .read(historyRepositoryProvider)
+          .deleteRecord(entity, id, reason);
+      if (!context.mounted) return;
+      onChanged();
+      showAppSnackBar(
+        context,
+        '${label[0].toUpperCase()}${label.substring(1)} deleted. Stock is '
+        'corrected. Restore it from History.',
+      );
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnackBar(context, mapError(error).message, error: true);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final deliveries = ref.watch(stockDeliveriesProvider(shopId));
+    final entries = ref.watch(stockEntriesProvider(shopId));
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        Text(
+          'Stock deliveries',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 6),
+        AsyncValueView<List<StockDeliveryRecord>>(
+          value: deliveries,
+          onRetry: () => ref.invalidate(stockDeliveriesProvider(shopId)),
+          isEmpty: (list) => list.isEmpty,
+          emptyBuilder: (context) => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Text(
+              'No stock deliveries for this shop yet.',
+              style: TextStyle(color: AppColors.textMuted),
+            ),
+          ),
+          builder: (context, list) {
+            return Column(
+              children: [
+                for (final d in list)
+                  Card(
+                    key: Key('stock_delivery_${d.id}'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${Formatters.dateOnly(d.businessDate)}'
+                                  '${(d.createdByName ?? '').isEmpty ? '' : '  •  ${d.createdByName}'}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  d.items
+                                      .map(
+                                        (i) =>
+                                            '${i.productName} x ${Formatters.quantity(i.quantity)}',
+                                      )
+                                      .join(', '),
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                                if ((d.note ?? '').trim().isNotEmpty)
+                                  Text(
+                                    'Note: ${d.note!.trim()}',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          RecordMenuButton(
+                            menuKey: Key('stock_delivery_menu_${d.id}'),
+                            onEdit: () => _editDelivery(context, ref, d),
+                            onDelete: () => _delete(
+                              context,
+                              ref,
+                              HistoryEntity.stockDelivery,
+                              d.id,
+                              'delivery',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'Stock entries (returned, damaged, adjustment)',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 6),
+        AsyncValueView<List<StockEntryRecord>>(
+          value: entries,
+          onRetry: () => ref.invalidate(stockEntriesProvider(shopId)),
+          isEmpty: (list) => list.isEmpty,
+          emptyBuilder: (context) => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Text(
+              'No manual stock entries for this shop yet.',
+              style: TextStyle(color: AppColors.textMuted),
+            ),
+          ),
+          builder: (context, list) {
+            return Column(
+              children: [
+                for (final e in list)
+                  Card(
+                    key: Key('stock_entry_${e.id}'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${e.productName}  •  ${e.typeLabel}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${Formatters.dateOnly(e.businessDate)}'
+                                  '${(e.createdByName ?? '').isEmpty ? '' : '  •  ${e.createdByName}'}'
+                                  '${(e.note ?? '').trim().isEmpty ? '' : '  •  ${e.note!.trim()}'}',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '${e.quantityChange > 0 ? '+' : ''}'
+                            '${Formatters.quantity(e.quantityChange)}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: e.quantityChange >= 0
+                                  ? AppColors.success
+                                  : AppColors.danger,
+                            ),
+                          ),
+                          RecordMenuButton(
+                            menuKey: Key('stock_entry_menu_${e.id}'),
+                            onEdit: () => _editEntry(context, ref, e),
+                            onDelete: () => _delete(
+                              context,
+                              ref,
+                              HistoryEntity.stockEntry,
+                              e.id,
+                              'stock entry',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }

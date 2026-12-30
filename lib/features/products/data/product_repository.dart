@@ -38,7 +38,11 @@ class ProductRepository {
 
   Future<List<Product>> list() async {
     try {
-      final rows = await _client.from('products').select(_select).order('name');
+      final rows = await _client
+          .from('products')
+          .select(_select)
+          .isFilter('deleted_at', null)
+          .order('name');
       return rows.map(Product.fromMap).toList();
     } catch (error, stack) {
       throw mapError(error, stack);
@@ -76,13 +80,29 @@ class ProductRepository {
 
   Future<Product> update(String id, ProductInput input) async {
     try {
-      final row = await _client
-          .from('products')
-          .update(input.toMap())
-          .eq('id', id)
-          .select(_select)
-          .single();
-      return Product.fromMap(row);
+      final row = await _client.rpc(
+        'admin_save_record',
+        params: {
+          'p_entity': 'price_tag',
+          'p_payload': {'id': id, ...input.toMap()},
+        },
+      );
+      return Product.fromMap(Map<String, dynamic>.from(row as Map));
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
+  Future<void> deleteProduct(String id, String reason) async {
+    try {
+      await _client.rpc(
+        'admin_delete_record',
+        params: {
+          'p_entity': 'price_tag',
+          'p_id': id,
+          'p_reason': reason.trim(),
+        },
+      );
     } catch (error, stack) {
       throw mapError(error, stack);
     }

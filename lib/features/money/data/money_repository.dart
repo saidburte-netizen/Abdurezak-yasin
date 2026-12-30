@@ -79,7 +79,10 @@ class MoneyRepository {
     MoneyFilter filter = const MoneyFilter(),
   }) async {
     try {
-      var query = _client.from('money_entries').select(_select);
+      var query = _client
+          .from('money_entries')
+          .select(_select)
+          .isFilter('deleted_at', null);
       if (filter.shopId != null && filter.shopId!.isNotEmpty) {
         query = query.eq('shop_id', filter.shopId!);
       }
@@ -132,6 +135,36 @@ class MoneyRepository {
         map['shops'] = {'name': shopName};
       }
       return MoneyEntry.fromMap(map);
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
+  /// Admin edit of an expense or income entry. Old and new values go to
+  /// History on the server.
+  Future<void> editEntry(Map<String, dynamic> payload) async {
+    try {
+      await _client.rpc(
+        'admin_save_record',
+        params: {'p_entity': 'money_entry', 'p_payload': payload},
+      );
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
+  /// Admin soft delete of an entry with a reason. It leaves lists and totals
+  /// and stays in History.
+  Future<void> deleteEntry(String id, String reason) async {
+    try {
+      await _client.rpc(
+        'admin_delete_record',
+        params: {
+          'p_entity': 'money_entry',
+          'p_id': id,
+          'p_reason': reason.trim(),
+        },
+      );
     } catch (error, stack) {
       throw mapError(error, stack);
     }

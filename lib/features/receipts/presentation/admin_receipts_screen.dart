@@ -2,15 +2,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/errors/app_failure.dart';
 import '../../../core/formatting/formatters.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/page_header.dart';
+import '../../../core/widgets/record_menu.dart';
+import '../../../core/widgets/snackbar.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../sales/data/sales_repository.dart';
 import '../../sales/domain/sale.dart';
 import '../../cashiers/data/cashier_repository.dart';
+import '../../history/data/history_repository.dart';
+import '../../history/domain/history_entry.dart';
+import '../../sales/data/sale_catalog_repository.dart';
+import '../../stock/data/stock_repository.dart';
+import 'sale_edit_dialog.dart';
 import '../../shops/data/shop_repository.dart';
 
 class AdminReceiptsScreen extends ConsumerStatefulWidget {
@@ -54,6 +62,50 @@ class _AdminReceiptsScreenState extends ConsumerState<AdminReceiptsScreen> {
       from: from,
       to: to,
     );
+  }
+
+  void _refreshAfterSaleChange() {
+    ref.invalidate(allSalesProvider);
+    ref.invalidate(ownSalesProvider);
+    ref.invalidate(shopStockProvider);
+    ref.invalidate(dayStockProvider);
+    ref.invalidate(stockMovementsProvider);
+    ref.invalidate(saleCatalogProvider);
+  }
+
+  Future<void> _editSale(SaleWithItems item) async {
+    final message = await showSaleEditDialog(context, ref, item.sale.id);
+    if (!mounted || message == null) return;
+    _refreshAfterSaleChange();
+    showAppSnackBar(context, message);
+  }
+
+  Future<void> _deleteSale(SaleWithItems item) async {
+    final s = item.sale;
+    final reason = await showDeleteReasonDialog(
+      context,
+      title: 'Delete receipt ${s.receiptNumber}?',
+      message:
+          'Total ${Formatters.money(s.total)}. Stock goes back and the '
+          'receipt leaves lists and totals. It stays in History and can be '
+          'restored.',
+    );
+    if (reason == null || !mounted) return;
+    try {
+      await ref
+          .read(historyRepositoryProvider)
+          .deleteRecord(HistoryEntity.sale, s.id, reason);
+      if (!mounted) return;
+      _refreshAfterSaleChange();
+      showAppSnackBar(
+        context,
+        'Receipt deleted. Stock is corrected. Restore it from History.',
+      );
+    } catch (error) {
+      if (mounted) {
+        showAppSnackBar(context, mapError(error).message, error: true);
+      }
+    }
   }
 
   @override
@@ -228,7 +280,11 @@ class _AdminReceiptsScreenState extends ConsumerState<AdminReceiptsScreen> {
                           separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final item = list[index];
-                            return _AdminReceiptCard(sale: item);
+                            return _AdminReceiptCard(
+                              sale: item,
+                              onEdit: () => _editSale(item),
+                              onDelete: () => _deleteSale(item),
+                            );
                           },
                         ),
                       ),
@@ -245,9 +301,15 @@ class _AdminReceiptsScreenState extends ConsumerState<AdminReceiptsScreen> {
 }
 
 class _AdminReceiptCard extends ConsumerWidget {
-  const _AdminReceiptCard({required this.sale});
+  const _AdminReceiptCard({
+    required this.sale,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   final SaleWithItems sale;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -287,6 +349,11 @@ class _AdminReceiptCard extends ConsumerWidget {
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
               const SizedBox(width: 4),
+              RecordMenuButton(
+                menuKey: Key('admin_receipt_menu_${s.id}'),
+                onEdit: onEdit,
+                onDelete: onDelete,
+              ),
               const Icon(Icons.chevron_right, color: AppColors.textMuted),
             ],
           ),

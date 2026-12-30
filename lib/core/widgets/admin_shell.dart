@@ -55,6 +55,12 @@ const List<_Destination> _railDestinations = [
     '/admin/shops',
   ),
   _Destination(
+    'Outdoor shops',
+    Icons.store_mall_directory_outlined,
+    Icons.store_mall_directory,
+    '/admin/outdoor',
+  ),
+  _Destination(
     'Categories',
     Icons.category_outlined,
     Icons.category,
@@ -84,6 +90,7 @@ const List<_Destination> _railDestinations = [
     Icons.sync_problem,
     '/admin/conflicts',
   ),
+  _Destination('History', Icons.history, Icons.history, '/admin/history'),
   _Destination('Settings', Icons.tune_outlined, Icons.tune, '/admin/settings'),
 ];
 
@@ -121,6 +128,18 @@ class AdminShell extends ConsumerWidget {
           subtitle: 'Per cashier, shop and period. CSV and PDF export',
           icon: Icons.bar_chart_outlined,
           onTap: () => context.go('/admin/reports'),
+        ),
+        MoreItem(
+          label: 'Outdoor shops',
+          subtitle: 'Outside shops, deliveries, payments and balances',
+          icon: Icons.store_mall_directory_outlined,
+          onTap: () => context.go('/admin/outdoor'),
+        ),
+        MoreItem(
+          label: 'History',
+          subtitle: 'Deleted and edited records. Restore a deleted record',
+          icon: Icons.history,
+          onTap: () => context.go('/admin/history'),
         ),
         MoreItem(
           label: 'Settings',

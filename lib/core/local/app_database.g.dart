@@ -2537,6 +2537,462 @@ class OfflineMoneyEntriesCompanion extends UpdateCompanion<OfflineMoneyEntry> {
   }
 }
 
+class $OfflineOutdoorEntriesTable extends OfflineOutdoorEntries
+    with TableInfo<$OfflineOutdoorEntriesTable, OfflineOutdoorEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OfflineOutdoorEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _shopIdMeta = const VerificationMeta('shopId');
+  @override
+  late final GeneratedColumn<String> shopId = GeneratedColumn<String>(
+    'shop_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  @override
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    kind,
+    shopId,
+    payload,
+    syncStatus,
+    lastError,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'offline_outdoor_entries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OfflineOutdoorEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('shop_id')) {
+      context.handle(
+        _shopIdMeta,
+        shopId.isAcceptableOrUnknown(data['shop_id']!, _shopIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_shopIdMeta);
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OfflineOutdoorEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OfflineOutdoorEntry(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      shopId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}shop_id'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $OfflineOutdoorEntriesTable createAlias(String alias) {
+    return $OfflineOutdoorEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class OfflineOutdoorEntry extends DataClass
+    implements Insertable<OfflineOutdoorEntry> {
+  final String id;
+  final String kind;
+  final String shopId;
+  final String payload;
+  final String syncStatus;
+  final String? lastError;
+  final DateTime createdAt;
+  const OfflineOutdoorEntry({
+    required this.id,
+    required this.kind,
+    required this.shopId,
+    required this.payload,
+    required this.syncStatus,
+    this.lastError,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    map['shop_id'] = Variable<String>(shopId);
+    map['payload'] = Variable<String>(payload);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  OfflineOutdoorEntriesCompanion toCompanion(bool nullToAbsent) {
+    return OfflineOutdoorEntriesCompanion(
+      id: Value(id),
+      kind: Value(kind),
+      shopId: Value(shopId),
+      payload: Value(payload),
+      syncStatus: Value(syncStatus),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory OfflineOutdoorEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OfflineOutdoorEntry(
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      shopId: serializer.fromJson<String>(json['shopId']),
+      payload: serializer.fromJson<String>(json['payload']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'shopId': serializer.toJson<String>(shopId),
+      'payload': serializer.toJson<String>(payload),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'lastError': serializer.toJson<String?>(lastError),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  OfflineOutdoorEntry copyWith({
+    String? id,
+    String? kind,
+    String? shopId,
+    String? payload,
+    String? syncStatus,
+    Value<String?> lastError = const Value.absent(),
+    DateTime? createdAt,
+  }) => OfflineOutdoorEntry(
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    shopId: shopId ?? this.shopId,
+    payload: payload ?? this.payload,
+    syncStatus: syncStatus ?? this.syncStatus,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  OfflineOutdoorEntry copyWithCompanion(OfflineOutdoorEntriesCompanion data) {
+    return OfflineOutdoorEntry(
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      shopId: data.shopId.present ? data.shopId.value : this.shopId,
+      payload: data.payload.present ? data.payload.value : this.payload,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineOutdoorEntry(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('shopId: $shopId, ')
+          ..write('payload: $payload, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('lastError: $lastError, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, kind, shopId, payload, syncStatus, lastError, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OfflineOutdoorEntry &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.shopId == this.shopId &&
+          other.payload == this.payload &&
+          other.syncStatus == this.syncStatus &&
+          other.lastError == this.lastError &&
+          other.createdAt == this.createdAt);
+}
+
+class OfflineOutdoorEntriesCompanion
+    extends UpdateCompanion<OfflineOutdoorEntry> {
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<String> shopId;
+  final Value<String> payload;
+  final Value<String> syncStatus;
+  final Value<String?> lastError;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const OfflineOutdoorEntriesCompanion({
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.shopId = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OfflineOutdoorEntriesCompanion.insert({
+    required String id,
+    required String kind,
+    required String shopId,
+    required String payload,
+    this.syncStatus = const Value.absent(),
+    this.lastError = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       kind = Value(kind),
+       shopId = Value(shopId),
+       payload = Value(payload),
+       createdAt = Value(createdAt);
+  static Insertable<OfflineOutdoorEntry> custom({
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<String>? shopId,
+    Expression<String>? payload,
+    Expression<String>? syncStatus,
+    Expression<String>? lastError,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (shopId != null) 'shop_id': shopId,
+      if (payload != null) 'payload': payload,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (lastError != null) 'last_error': lastError,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OfflineOutdoorEntriesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? kind,
+    Value<String>? shopId,
+    Value<String>? payload,
+    Value<String>? syncStatus,
+    Value<String?>? lastError,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return OfflineOutdoorEntriesCompanion(
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      shopId: shopId ?? this.shopId,
+      payload: payload ?? this.payload,
+      syncStatus: syncStatus ?? this.syncStatus,
+      lastError: lastError ?? this.lastError,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (shopId.present) {
+      map['shop_id'] = Variable<String>(shopId.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineOutdoorEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('shopId: $shopId, ')
+          ..write('payload: $payload, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('lastError: $lastError, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $LocalSettingsTable extends LocalSettings
     with TableInfo<$LocalSettingsTable, LocalSetting> {
   @override
@@ -2757,6 +3213,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $OfflineSalesTable offlineSales = $OfflineSalesTable(this);
   late final $OfflineMoneyEntriesTable offlineMoneyEntries =
       $OfflineMoneyEntriesTable(this);
+  late final $OfflineOutdoorEntriesTable offlineOutdoorEntries =
+      $OfflineOutdoorEntriesTable(this);
   late final $LocalSettingsTable localSettings = $LocalSettingsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -2769,6 +3227,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedStock,
     offlineSales,
     offlineMoneyEntries,
+    offlineOutdoorEntries,
     localSettings,
   ];
 }
@@ -4198,6 +4657,276 @@ typedef $$OfflineMoneyEntriesTableProcessedTableManager =
       OfflineMoneyEntry,
       PrefetchHooks Function()
     >;
+typedef $$OfflineOutdoorEntriesTableCreateCompanionBuilder =
+    OfflineOutdoorEntriesCompanion Function({
+      required String id,
+      required String kind,
+      required String shopId,
+      required String payload,
+      Value<String> syncStatus,
+      Value<String?> lastError,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$OfflineOutdoorEntriesTableUpdateCompanionBuilder =
+    OfflineOutdoorEntriesCompanion Function({
+      Value<String> id,
+      Value<String> kind,
+      Value<String> shopId,
+      Value<String> payload,
+      Value<String> syncStatus,
+      Value<String?> lastError,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$OfflineOutdoorEntriesTableFilterComposer
+    extends Composer<_$AppDatabase, $OfflineOutdoorEntriesTable> {
+  $$OfflineOutdoorEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get shopId => $composableBuilder(
+    column: $table.shopId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$OfflineOutdoorEntriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $OfflineOutdoorEntriesTable> {
+  $$OfflineOutdoorEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get shopId => $composableBuilder(
+    column: $table.shopId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OfflineOutdoorEntriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $OfflineOutdoorEntriesTable> {
+  $$OfflineOutdoorEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get shopId =>
+      $composableBuilder(column: $table.shopId, builder: (column) => column);
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$OfflineOutdoorEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $OfflineOutdoorEntriesTable,
+          OfflineOutdoorEntry,
+          $$OfflineOutdoorEntriesTableFilterComposer,
+          $$OfflineOutdoorEntriesTableOrderingComposer,
+          $$OfflineOutdoorEntriesTableAnnotationComposer,
+          $$OfflineOutdoorEntriesTableCreateCompanionBuilder,
+          $$OfflineOutdoorEntriesTableUpdateCompanionBuilder,
+          (
+            OfflineOutdoorEntry,
+            BaseReferences<
+              _$AppDatabase,
+              $OfflineOutdoorEntriesTable,
+              OfflineOutdoorEntry
+            >,
+          ),
+          OfflineOutdoorEntry,
+          PrefetchHooks Function()
+        > {
+  $$OfflineOutdoorEntriesTableTableManager(
+    _$AppDatabase db,
+    $OfflineOutdoorEntriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OfflineOutdoorEntriesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$OfflineOutdoorEntriesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$OfflineOutdoorEntriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> shopId = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OfflineOutdoorEntriesCompanion(
+                id: id,
+                kind: kind,
+                shopId: shopId,
+                payload: payload,
+                syncStatus: syncStatus,
+                lastError: lastError,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String kind,
+                required String shopId,
+                required String payload,
+                Value<String> syncStatus = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => OfflineOutdoorEntriesCompanion.insert(
+                id: id,
+                kind: kind,
+                shopId: shopId,
+                payload: payload,
+                syncStatus: syncStatus,
+                lastError: lastError,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$OfflineOutdoorEntriesTable, OfflineOutdoorEntry>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $OfflineOutdoorEntriesTable,
+                    OfflineOutdoorEntry
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OfflineOutdoorEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $OfflineOutdoorEntriesTable,
+      OfflineOutdoorEntry,
+      $$OfflineOutdoorEntriesTableFilterComposer,
+      $$OfflineOutdoorEntriesTableOrderingComposer,
+      $$OfflineOutdoorEntriesTableAnnotationComposer,
+      $$OfflineOutdoorEntriesTableCreateCompanionBuilder,
+      $$OfflineOutdoorEntriesTableUpdateCompanionBuilder,
+      (
+        OfflineOutdoorEntry,
+        BaseReferences<
+          _$AppDatabase,
+          $OfflineOutdoorEntriesTable,
+          OfflineOutdoorEntry
+        >,
+      ),
+      OfflineOutdoorEntry,
+      PrefetchHooks Function()
+    >;
 typedef $$LocalSettingsTableCreateCompanionBuilder =
     LocalSettingsCompanion Function({
       required String key,
@@ -4361,6 +5090,8 @@ class $AppDatabaseManager {
       $$OfflineSalesTableTableManager(_db, _db.offlineSales);
   $$OfflineMoneyEntriesTableTableManager get offlineMoneyEntries =>
       $$OfflineMoneyEntriesTableTableManager(_db, _db.offlineMoneyEntries);
+  $$OfflineOutdoorEntriesTableTableManager get offlineOutdoorEntries =>
+      $$OfflineOutdoorEntriesTableTableManager(_db, _db.offlineOutdoorEntries);
   $$LocalSettingsTableTableManager get localSettings =>
       $$LocalSettingsTableTableManager(_db, _db.localSettings);
 }

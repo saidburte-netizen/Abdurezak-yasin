@@ -36,6 +36,7 @@ class ReceiptView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (data.isCopy ||
+                data.isEdited ||
                 data.isPending ||
                 data.isPreview ||
                 data.isVoided) ...[
@@ -46,6 +47,8 @@ class ReceiptView extends StatelessWidget {
                     ? 'PREVIEW - NOT SAVED YET'
                     : data.isPending
                     ? 'PENDING - NOT SYNCED'
+                    : data.isEdited
+                    ? (data.isCopy ? 'EDITED  •  COPY' : 'EDITED')
                     : 'COPY',
               ),
               const SizedBox(height: 8),

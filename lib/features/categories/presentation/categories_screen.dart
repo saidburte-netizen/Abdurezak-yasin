@@ -8,6 +8,7 @@ import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/page_header.dart';
+import '../../../core/widgets/record_menu.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../products/data/product_repository.dart';
@@ -56,6 +57,65 @@ class CategoriesScreen extends ConsumerWidget {
       if (!context.mounted) return;
       ref.invalidate(categoriesProvider);
       showAppSnackBar(context, 'Category updated.');
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnackBar(context, mapError(error).message, error: true);
+      }
+    }
+  }
+
+  Future<void> _deleteCategory(
+    BuildContext context,
+    WidgetRef ref,
+    Category category,
+  ) async {
+    final reason = await showDeleteReasonDialog(
+      context,
+      title: 'Delete ${category.name}?',
+      message:
+          'This category leaves lists and selection. Old receipts keep the '
+          'category name. It stays in History and can be restored.',
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await ref
+          .read(categoryRepositoryProvider)
+          .deleteCategory(category.id, reason);
+      if (!context.mounted) return;
+      ref.invalidate(categoriesProvider);
+      ref.invalidate(productsProvider);
+      showAppSnackBar(
+        context,
+        'Category deleted. You can restore it from History.',
+      );
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnackBar(context, mapError(error).message, error: true);
+      }
+    }
+  }
+
+  Future<void> _deletePriceTag(
+    BuildContext context,
+    WidgetRef ref,
+    Product tag,
+  ) async {
+    final reason = await showDeleteReasonDialog(
+      context,
+      title: 'Delete ${tag.name}?',
+      message:
+          'This price tag leaves selection. Old receipts keep its name. It '
+          'stays in History and can be restored.',
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await ref.read(productRepositoryProvider).deleteProduct(tag.id, reason);
+      if (!context.mounted) return;
+      ref.invalidate(productsProvider);
+      showAppSnackBar(
+        context,
+        'Price tag deleted. You can restore it from History.',
+      );
     } catch (error) {
       if (context.mounted) {
         showAppSnackBar(context, mapError(error).message, error: true);
@@ -317,11 +377,13 @@ class CategoriesScreen extends ConsumerWidget {
                                         ? AppColors.success
                                         : AppColors.textMuted,
                                   ),
-                                  IconButton(
-                                    tooltip: 'Edit category',
-                                    onPressed: () =>
-                                        _edit(context, ref, category),
-                                    icon: const Icon(Icons.edit_outlined),
+                                  RecordMenuButton(
+                                    menuKey: Key(
+                                      'category_menu_${category.id}',
+                                    ),
+                                    onEdit: () => _edit(context, ref, category),
+                                    onDelete: () =>
+                                        _deleteCategory(context, ref, category),
                                   ),
                                   IconButton(
                                     tooltip: category.isActive
@@ -354,34 +416,59 @@ class CategoriesScreen extends ConsumerWidget {
                                   runSpacing: 8,
                                   children: [
                                     for (final tag in categoryTags)
-                                      InputChip(
-                                        label: Text(tag.name),
-                                        avatar: Icon(
-                                          tag.isActive
-                                              ? Icons.sell_outlined
-                                              : Icons.block,
-                                          size: 18,
-                                          color: tag.isActive
-                                              ? AppColors.accent
-                                              : AppColors.textMuted,
-                                        ),
-                                        onPressed: () => _editPriceTag(
-                                          context,
-                                          ref,
-                                          category,
-                                          tag,
-                                        ),
-                                        onDeleted: () =>
-                                            _togglePriceTag(context, ref, tag),
-                                        deleteButtonTooltipMessage: tag.isActive
-                                            ? 'Disable price tag'
-                                            : 'Enable price tag',
-                                        deleteIcon: Icon(
-                                          tag.isActive
-                                              ? Icons.remove_circle_outline
-                                              : Icons.add_circle_outline,
-                                          size: 18,
-                                        ),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          InputChip(
+                                            label: Text(tag.name),
+                                            avatar: Icon(
+                                              tag.isActive
+                                                  ? Icons.sell_outlined
+                                                  : Icons.block,
+                                              size: 18,
+                                              color: tag.isActive
+                                                  ? AppColors.accent
+                                                  : AppColors.textMuted,
+                                            ),
+                                            onPressed: () => _editPriceTag(
+                                              context,
+                                              ref,
+                                              category,
+                                              tag,
+                                            ),
+                                            onDeleted: () => _togglePriceTag(
+                                              context,
+                                              ref,
+                                              tag,
+                                            ),
+                                            deleteButtonTooltipMessage:
+                                                tag.isActive
+                                                ? 'Disable price tag'
+                                                : 'Enable price tag',
+                                            deleteIcon: Icon(
+                                              tag.isActive
+                                                  ? Icons.remove_circle_outline
+                                                  : Icons.add_circle_outline,
+                                              size: 18,
+                                            ),
+                                          ),
+                                          RecordMenuButton(
+                                            menuKey: Key(
+                                              'price_tag_menu_${tag.id}',
+                                            ),
+                                            onEdit: () => _editPriceTag(
+                                              context,
+                                              ref,
+                                              category,
+                                              tag,
+                                            ),
+                                            onDelete: () => _deletePriceTag(
+                                              context,
+                                              ref,
+                                              tag,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                   ],
                                 ),

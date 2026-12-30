@@ -23,6 +23,7 @@ class ShopRepository {
       final rows = await _client
           .from('shops')
           .select('id, name, address, phone, is_active')
+          .isFilter('deleted_at', null)
           .order('name')
           .timeout(const Duration(seconds: 20));
       return rows.map(Shop.fromMap).toList();
@@ -46,13 +47,25 @@ class ShopRepository {
 
   Future<Shop> update(String id, ShopInput input) async {
     try {
-      final row = await _client
-          .from('shops')
-          .update(input.toMap())
-          .eq('id', id)
-          .select('id, name, address, phone, is_active')
-          .single();
-      return Shop.fromMap(row);
+      final row = await _client.rpc(
+        'admin_save_record',
+        params: {
+          'p_entity': 'shop',
+          'p_payload': {'id': id, ...input.toMap()},
+        },
+      );
+      return Shop.fromMap(Map<String, dynamic>.from(row as Map));
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
+  Future<void> deleteShop(String id, String reason) async {
+    try {
+      await _client.rpc(
+        'admin_delete_record',
+        params: {'p_entity': 'shop', 'p_id': id, 'p_reason': reason.trim()},
+      );
     } catch (error, stack) {
       throw mapError(error, stack);
     }

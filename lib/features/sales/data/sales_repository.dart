@@ -63,7 +63,7 @@ class SalesRepository {
       'id, receipt_number, shop_id, cashier_id, status, subtotal, '
       'discount_amount, tax_amount, total, payment_method, payment_reference, '
       'payment_photo_path, cash_received, change_amount, business_date, '
-      'created_at, voided_at, void_reason, receipt_snapshot, '
+      'created_at, voided_at, void_reason, receipt_snapshot, receipt_edited, '
       'cashier:profiles!sales_cashier_id_fkey(full_name), '
       'shop:shops!sales_shop_id_fkey(name)';
   static const String _itemSelect =
@@ -127,6 +127,20 @@ class SalesRepository {
     }
   }
 
+  /// Admin edit of a saved receipt. One server transaction corrects items,
+  /// stock, totals and the snapshot. Returns the updated receipt.
+  Future<SaleWithItems> editSale(Map<String, dynamic> payload) async {
+    try {
+      final response = await _client.rpc(
+        'admin_edit_sale',
+        params: {'p_sale': payload},
+      );
+      return SaleWithItems.fromRpc(Map<String, dynamic>.from(response as Map));
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
   /// Recent receipts of the signed-in cashier, newest first.
   Future<List<SaleWithItems>> listOwnSales({int limit = cacheLimit}) async {
     final userId = _client.auth.currentUser?.id;
@@ -136,6 +150,7 @@ class SalesRepository {
           .from('sales')
           .select(_saleSelect)
           .eq('cashier_id', userId)
+          .isFilter('deleted_at', null)
           .order('created_at', ascending: false)
           .limit(limit);
       final list = await _withItems(rows);
@@ -156,7 +171,10 @@ class SalesRepository {
     AdminSaleFilter filter = const AdminSaleFilter(),
   }) async {
     try {
-      var query = _client.from('sales').select(_saleSelect);
+      var query = _client
+          .from('sales')
+          .select(_saleSelect)
+          .isFilter('deleted_at', null);
       if (filter.shopId != null && filter.shopId!.isNotEmpty) {
         query = query.eq('shop_id', filter.shopId!);
       }

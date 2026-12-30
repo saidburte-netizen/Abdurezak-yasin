@@ -4,9 +4,11 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/local/outdoor_queue.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../money/data/money_repository.dart';
 import '../../money/data/offline_money_store.dart';
+import '../../outdoor/data/outdoor_repository.dart';
 import '../../voids/data/void_repository.dart';
 import '../domain/pending_sale.dart';
 import 'offline_sales_store.dart';
@@ -208,6 +210,34 @@ class SyncController extends Notifier<SyncState> {
       }
       if (moneySynced) {
         ref.invalidate(moneyEntriesProvider);
+      }
+
+      // Offline outdoor shop, delivery and payment entries. The server is
+      // idempotent by record id, so a retry never duplicates.
+      final outdoorStore = ref.read(offlineOutdoorStoreProvider);
+      final outdoorRepo = ref.read(outdoorRepositoryProvider);
+      final outdoorRows = await outdoorStore.listAll();
+      var outdoorSynced = false;
+      for (final row in outdoorRows) {
+        if (row.needsReview) continue;
+        try {
+          await outdoorRepo.pushQueued(row.kind, row.payload);
+          await outdoorStore.remove(row.id);
+          outdoorSynced = true;
+        } catch (error) {
+          final failure = mapError(error);
+          if (failure.isNetwork) {
+            firstError ??= failure.message;
+            break;
+          }
+          await outdoorStore.markFailed(row.id, failure.message);
+          firstError ??= failure.message;
+        }
+      }
+      if (outdoorSynced) {
+        ref.invalidate(outdoorOverviewProvider);
+        ref.invalidate(outdoorStatementProvider);
+        ref.invalidate(outdoorReportProvider);
       }
     } finally {
       final rows = await store.listAll();

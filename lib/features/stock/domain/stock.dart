@@ -160,3 +160,127 @@ class StockMovement {
     );
   }
 }
+
+/// One line of a saved stock delivery (editable record).
+class StockDeliveryItem {
+  const StockDeliveryItem({
+    required this.productId,
+    required this.productName,
+    required this.unit,
+    required this.quantity,
+  });
+
+  final String productId;
+  final String productName;
+  final String unit;
+  final num quantity;
+
+  factory StockDeliveryItem.fromMap(Map<String, dynamic> map) =>
+      StockDeliveryItem(
+        productId: map['product_id'] as String,
+        productName: (map['product_name'] as String?) ?? '',
+        unit: (map['unit'] as String?) ?? 'piece',
+        quantity: Validators.parseNumeric(map['quantity']),
+      );
+}
+
+/// A stock delivery saved by an admin or a cashier with fill-stock rights.
+/// Editing or deleting it corrects stock in one server transaction.
+class StockDeliveryRecord {
+  const StockDeliveryRecord({
+    required this.id,
+    required this.shopId,
+    required this.businessDate,
+    required this.note,
+    required this.createdByName,
+    required this.createdAt,
+    required this.items,
+  });
+
+  final String id;
+  final String shopId;
+  final DateTime businessDate;
+  final String? note;
+  final String? createdByName;
+  final DateTime createdAt;
+  final List<StockDeliveryItem> items;
+
+  factory StockDeliveryRecord.fromMap(Map<String, dynamic> map) {
+    final profile = map['profiles'];
+    final rawItems = map['stock_delivery_items'];
+    return StockDeliveryRecord(
+      id: map['id'] as String,
+      shopId: (map['shop_id'] as String?) ?? '',
+      businessDate: DateTime.parse(map['business_date'] as String),
+      note: map['note'] as String?,
+      createdByName: profile is Map ? profile['full_name'] as String? : null,
+      createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
+      items: rawItems is List
+          ? rawItems
+                .whereType<Map>()
+                .map(
+                  (e) =>
+                      StockDeliveryItem.fromMap(Map<String, dynamic>.from(e)),
+                )
+                .toList()
+          : const [],
+    );
+  }
+}
+
+/// A manual stock entry (returned, damaged or adjustment).
+class StockEntryRecord {
+  const StockEntryRecord({
+    required this.id,
+    required this.shopId,
+    required this.productId,
+    required this.productName,
+    required this.movementType,
+    required this.quantityChange,
+    required this.note,
+    required this.businessDate,
+    required this.createdAt,
+    required this.createdByName,
+  });
+
+  final String id;
+  final String shopId;
+  final String productId;
+  final String productName;
+  final String movementType;
+  final num quantityChange;
+  final String? note;
+  final DateTime businessDate;
+  final DateTime createdAt;
+  final String? createdByName;
+
+  String get typeLabel {
+    switch (movementType) {
+      case 'return':
+        return 'Returned';
+      case 'damage':
+        return 'Damaged';
+      case 'adjustment':
+        return 'Adjustment';
+      default:
+        return movementType;
+    }
+  }
+
+  factory StockEntryRecord.fromMap(Map<String, dynamic> map) {
+    final product = map['products'];
+    final profile = map['profiles'];
+    return StockEntryRecord(
+      id: map['id'] as String,
+      shopId: (map['shop_id'] as String?) ?? '',
+      productId: (map['product_id'] as String?) ?? '',
+      productName: product is Map ? (product['name'] as String? ?? '') : '',
+      movementType: (map['movement_type'] as String?) ?? 'adjustment',
+      quantityChange: Validators.parseNumeric(map['quantity_change']),
+      note: map['note'] as String?,
+      businessDate: DateTime.parse(map['business_date'] as String),
+      createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
+      createdByName: profile is Map ? profile['full_name'] as String? : null,
+    );
+  }
+}

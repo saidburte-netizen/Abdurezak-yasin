@@ -855,6 +855,18 @@ class _ManageCard extends StatelessWidget {
         '/admin/shops',
       ),
       _ManageLink(
+        'Outdoor shops',
+        'Outside deliveries, payments and balances',
+        Icons.store_mall_directory_outlined,
+        '/admin/outdoor',
+      ),
+      _ManageLink(
+        'History',
+        'Edited and deleted records. Restore a deleted record',
+        Icons.history,
+        '/admin/history',
+      ),
+      _ManageLink(
         'Categories & price tags',
         'Bread 20 ETB, Bread 50 ETB and more',
         Icons.category_outlined,

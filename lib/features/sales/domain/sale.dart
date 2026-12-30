@@ -46,6 +46,7 @@ class Sale {
     required this.cashierName,
     required this.shopName,
     this.receiptSnapshot,
+    this.receiptEdited = false,
   });
 
   final String id;
@@ -76,6 +77,10 @@ class Sale {
   /// Everything printed on the receipt at the time of sale. Null for old
   /// sales until the server backfill runs.
   final Map<String, dynamic>? receiptSnapshot;
+
+  /// True after an admin edited the receipt. The receipt is marked EDITED
+  /// and the server keeps the original snapshot.
+  final bool receiptEdited;
 
   int get subtotalCents => (subtotal * 100).round();
   int get discountCents => (discountAmount * 100).round();
@@ -122,6 +127,10 @@ class Sale {
       cashierName: cashier is Map ? cashier['full_name'] as String? : null,
       shopName: shop is Map ? shop['name'] as String? : null,
       receiptSnapshot: _parseSnapshot(map['receipt_snapshot']),
+      receiptEdited:
+          map['receipt_edited'] == true ||
+          (map['receipt_snapshot'] is Map &&
+              (map['receipt_snapshot'] as Map)['edited'] == true),
     );
   }
 
@@ -148,6 +157,7 @@ class Sale {
     if (cashierName != null) 'profiles': {'full_name': cashierName},
     if (shopName != null) 'shops': {'name': shopName},
     if (receiptSnapshot != null) 'receipt_snapshot': receiptSnapshot,
+    'receipt_edited': receiptEdited,
   };
 }
 

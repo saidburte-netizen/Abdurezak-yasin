@@ -23,6 +23,7 @@ class CategoryRepository {
       final rows = await _client
           .from('categories')
           .select('id, name, sort_order, is_active')
+          .isFilter('deleted_at', null)
           .order('sort_order')
           .order('name');
       return rows.map(Category.fromMap).toList();
@@ -46,13 +47,25 @@ class CategoryRepository {
 
   Future<Category> update(String id, CategoryInput input) async {
     try {
-      final row = await _client
-          .from('categories')
-          .update(input.toMap())
-          .eq('id', id)
-          .select('id, name, sort_order, is_active')
-          .single();
-      return Category.fromMap(row);
+      final row = await _client.rpc(
+        'admin_save_record',
+        params: {
+          'p_entity': 'category',
+          'p_payload': {'id': id, ...input.toMap()},
+        },
+      );
+      return Category.fromMap(Map<String, dynamic>.from(row as Map));
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
+  Future<void> deleteCategory(String id, String reason) async {
+    try {
+      await _client.rpc(
+        'admin_delete_record',
+        params: {'p_entity': 'category', 'p_id': id, 'p_reason': reason.trim()},
+      );
     } catch (error, stack) {
       throw mapError(error, stack);
     }

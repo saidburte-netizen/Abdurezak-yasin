@@ -23,9 +23,18 @@ async function expectError(sql, pattern, name) {
     else { failed++; console.log('FAIL -', name, '->', e.message); }
   }
 }
+const userStack = [];
 async function asUser(id, fn) {
   await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${id}', false); select set_config('request.jwt.claim.role', 'authenticated', false); set role authenticated;`);
-  try { return await fn(); } finally { await db.exec('reset role;'); }
+  userStack.push(id);
+  try { return await fn(); } finally {
+    userStack.pop();
+    await db.exec('reset role;');
+    const parent = userStack[userStack.length - 1];
+    if (parent) {
+      await db.exec(`select set_config('request.jwt.claim.sub', '${parent}', false); select set_config('request.jwt.claim.role', 'authenticated', false); set role authenticated;`);
+    }
+  }
 }
 
 await db.exec(`
@@ -854,6 +863,491 @@ await expectError(`delete from public.money_entries where id='${ME_INCOME_CASH}'
 // New tables keep RLS on.
 ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,
   'RLS is on for the Phase 2 tables too');
+// ---------------------------------------------------------------------------
+// Phase 3: outdoor shops (admin only) and admin edit / delete / restore
+// ---------------------------------------------------------------------------
+const histId = async (entity, id, action = 'delete') =>
+  (await db.query(`select id from public.record_history where entity_type='${entity}' and entity_id='${id}' and action='${action}' order by id desc limit 1`)).rows[0].id;
+const histRow = async (id) =>
+  (await db.query(`select * from public.record_history where id=${id}`)).rows[0];
+const j = (v) => `'${JSON.stringify(v)}'::jsonb`;
+
+const CAT_NEW = 'f1000000-0000-4000-8000-000000000001';
+const TAG_NEW = 'f1000000-0000-4000-8000-000000000002';
+const SHOP3 = 'f1000000-0000-4000-8000-000000000003';
+const CASH3 = 'f1000000-0000-4000-8000-000000000004';
+const OUT1 = 'f3000000-0000-4000-8000-000000000001';
+const OUT_DEL1 = 'f3000000-0000-4000-8000-000000000002';
+const OUT_DEL2 = 'f3000000-0000-4000-8000-000000000006';
+const OUT_PAY1 = 'f3000000-0000-4000-8000-000000000003';
+const OUT_PAY2 = 'f3000000-0000-4000-8000-000000000004';
+const OUT_PAY3 = 'f3000000-0000-4000-8000-000000000005';
+const SALE_TAG = 'f4000000-0000-4000-8000-000000000001';
+const SALE_EDIT = 'f4000000-0000-4000-8000-000000000002';
+
+// Outdoor shops ------------------------------------------------------------
+const stockBeforeOutdoor = [await stockOf(SHOP1, PROD1), await stockOf(SHOP1, PROD2)];
+const branchBeforeOutdoor = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+
+const outItems = [
+  { category_name: 'Bread', product_id: PROD1, price_tag: 'White bread', unit: 'loaf', quantity: '10', unit_price: '18.00' },
+  { category_name: 'Cake', product_id: PROD2, price_tag: 'Chocolate cake', unit: 'piece', quantity: '5', unit_price: '50.00' },
+];
+
+await asUser(ADMIN, async () => {
+  const shop = await rpc(`public.save_outdoor_shop(${j({ id: OUT1, name: 'Kera Mini Market', owner_contact: 'Abebe', phone: '0911223344', address: 'Kera', opening_balance: '100.00', notes: 'Pays weekly' })})`);
+  ok(shop.id === OUT1 && shop.name === 'Kera Mini Market' && Number(shop.opening_balance) === 100 && shop.already_exists === false,
+    'admin adds an outdoor shop with opening balance');
+  const shopAgain = await rpc(`public.save_outdoor_shop(${j({ id: OUT1, name: 'Kera Mini Market', opening_balance: '999' })})`);
+  ok(shopAgain.already_exists === true && Number(shopAgain.opening_balance) === 100,
+    'offline retry of an outdoor shop makes no duplicate and keeps the first values');
+  await expectError(`select public.save_outdoor_shop(${j({ id: 'f3000000-0000-4000-8000-000000000009', name: '  ' })})`,
+    /shop name/i, 'outdoor shop needs a name');
+  await expectError(`select public.save_outdoor_shop(${j({ id: 'f3000000-0000-4000-8000-000000000009', name: 'X', opening_balance: '-5' })})`,
+    /cannot be negative/i, 'outdoor opening balance cannot be negative');
+
+  const del = await rpc(`public.save_outdoor_delivery(${j({ id: OUT_DEL1, shop_id: OUT1, business_date: ADDIS_TODAY, note: 'Morning drop', items: outItems })})`);
+  ok(Number(del.delivery.total) === 430 && del.already_exists === false,
+    'outdoor delivery total is calculated from lines with an editable price');
+  const delAgain = await rpc(`public.save_outdoor_delivery(${j({ id: OUT_DEL1, shop_id: OUT1, items: outItems })})`);
+  ok(delAgain.already_exists === true &&
+    (await db.query(`select count(*)::int n from public.outdoor_deliveries where shop_id='${OUT1}'`)).rows[0].n === 1,
+    'offline retry of an outdoor delivery makes no duplicate');
+  await expectError(`select public.save_outdoor_delivery(${j({ id: OUT_DEL2, shop_id: OUT1, items: [] })})`,
+    /at least one/i, 'outdoor delivery needs at least one line');
+  await expectError(`select public.save_outdoor_delivery(${j({ id: OUT_DEL2, shop_id: OUT1, items: [{ price_tag: 'No qty', quantity: '0', unit_price: '5' }] })})`,
+    /more than zero/i, 'outdoor delivery line quantity must be more than zero');
+  await expectError(`select public.save_outdoor_delivery(${j({ id: OUT_DEL2, shop_id: OUT1, items: [{ quantity: '1', unit_price: '5' }] })})`,
+    /price tag/i, 'outdoor delivery line needs a price tag');
+
+  const pay1 = await rpc(`public.save_outdoor_payment(${j({ id: OUT_PAY1, shop_id: OUT1, business_date: ADDIS_TODAY, amount: '150.00', method: 'cash', reference: 'First payment' })})`);
+  ok(Number(pay1.amount) === 150 && pay1.method === 'cash' && pay1.already_exists === false,
+    'admin records an outdoor cash payment');
+  await rpc(`public.save_outdoor_payment(${j({ id: OUT_PAY2, shop_id: OUT1, business_date: ADDIS_TODAY, amount: '50.00', method: 'telebirr', reference: 'TB-7781' })})`);
+  const payAgain = await rpc(`public.save_outdoor_payment(${j({ id: OUT_PAY1, shop_id: OUT1, amount: '150.00', method: 'cash' })})`);
+  ok(payAgain.already_exists === true &&
+    (await db.query(`select count(*)::int n from public.outdoor_payments where shop_id='${OUT1}'`)).rows[0].n === 2,
+    'offline retry of an outdoor payment makes no duplicate');
+  await expectError(`select public.save_outdoor_payment(${j({ id: 'f3000000-0000-4000-8000-000000000008', shop_id: OUT1, amount: '0', method: 'cash' })})`,
+    /more than zero/i, 'outdoor payment amount must be more than zero');
+  await expectError(`select public.save_outdoor_payment(${j({ id: 'f3000000-0000-4000-8000-000000000008', shop_id: OUT1, amount: '5', method: 'card' })})`,
+    /Cash, Bank or Telebirr/i, 'outdoor payment method must be cash, bank or telebirr');
+
+  let ov = await rpc('public.outdoor_overview()');
+  ok(ov.length === 1 && Number(ov[0].delivered) === 430 && Number(ov[0].paid) === 200 &&
+     Number(ov[0].balance) === 330 && Number(ov[0].balance_owed) === 330 && Number(ov[0].advance) === 0,
+    'outdoor balance = opening + deliveries - payments');
+
+  const st = await rpc(`public.outdoor_statement('${OUT1}')`);
+  ok(st.entries.length === 3 && st.entries[0].kind === 'delivery' && Number(st.entries[0].running_balance) === 530 &&
+     Number(st.entries[1].running_balance) === 380 && Number(st.entries[2].running_balance) === 330 && Number(st.balance) === 330,
+    'statement lists each delivery and payment with a running balance');
+
+  await rpc(`public.save_outdoor_payment(${j({ id: OUT_PAY3, shop_id: OUT1, business_date: ADDIS_TODAY, amount: '400.00', method: 'bank', reference: 'CBE transfer' })})`);
+  ov = await rpc('public.outdoor_overview()');
+  ok(Number(ov[0].paid) === 600 && Number(ov[0].balance) === -70 && Number(ov[0].balance_owed) === 0 && Number(ov[0].advance) === 70,
+    'negative balance is shown as advance and owed balance is zero');
+  const ov2 = await rpc('public.outdoor_overview()');
+  ok(Number(ov2[0].balance_owed) === 0 && Number(ov2[0].advance) === 70,
+    'overview keeps advance separate from balance owed');
+
+  const rep = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(rep.summary.delivered) === 430 && Number(rep.summary.paid) === 600 &&
+     Number(rep.summary.balance) === -70 && Number(rep.summary.advance) === 70 && Number(rep.summary.balance_owed) === 0,
+    'outdoor report shows delivered, paid, balance owed and advance');
+  ok(rep.by_shop.length === 1 && rep.by_shop[0].id === OUT1 && Number(rep.by_shop[0].delivered) === 430 &&
+     Number(rep.by_shop[0].paid) === 600 && rep.entries.length === 4 && rep.by_day.length === 1,
+    'outdoor report groups per shop, per day and lists entries');
+  const repShop = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}', '${OUT1}')`);
+  ok(repShop.entries.length === 4 && Number(repShop.summary.delivered) === 430,
+    'outdoor report filters by shop');
+  const repOld = await rpc(`public.outdoor_report('2020-01-01', '2020-01-31')`);
+  ok(Number(repOld.summary.delivered) === 0 && Number(repOld.summary.paid) === 0 && Number(repOld.summary.balance) === 100 && repOld.entries.length === 0,
+    'outdoor report for another period has no entries and keeps opening balance');
+  await expectError(`select public.outdoor_report('2026-12-31', '2026-12-01')`,
+    /start date/i, 'outdoor report rejects a reversed range');
+});
+
+await asUser(CASH1, async () => {
+  await expectError(`select public.save_outdoor_shop(${j({ id: 'f3000000-0000-4000-8000-000000000009', name: 'Hack' })})`,
+    /Only an admin/i, 'cashier cannot add an outdoor shop');
+  await expectError(`select public.outdoor_overview()`, /Only an admin/i, 'cashier cannot read outdoor overview');
+  await expectError(`select public.outdoor_statement('${OUT1}')`, /Only an admin/i, 'cashier cannot read an outdoor statement');
+  await expectError(`select public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`, /Only an admin/i, 'cashier cannot read the outdoor report');
+  ok((await db.query(`select count(*)::int n from public.outdoor_shops`)).rows[0].n === 0 &&
+     (await db.query(`select count(*)::int n from public.outdoor_deliveries`)).rows[0].n === 0 &&
+     (await db.query(`select count(*)::int n from public.outdoor_payments`)).rows[0].n === 0,
+    'cashier reads no outdoor tables (RLS admin only)');
+  await expectError(`insert into public.outdoor_shops (name) values ('Direct')`,
+    /row-level security|permission denied/i, 'cashier cannot insert outdoor shops directly');
+});
+await asUser(ADMIN, async () => {
+  await expectError(`insert into public.outdoor_shops (name) values ('Direct')`,
+    /row-level security|permission denied/i, 'outdoor shops are written only by the admin RPC');
+});
+
+// Branch data is untouched by outdoor records.
+ok(await stockOf(SHOP1, PROD1) === stockBeforeOutdoor[0] && await stockOf(SHOP1, PROD2) === stockBeforeOutdoor[1],
+  'outdoor deliveries do not change branch stock');
+const branchAfterOutdoor = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+ok(JSON.stringify(branchAfterOutdoor.summary) === JSON.stringify(branchBeforeOutdoor.summary),
+  'outdoor records do not change branch sales, cash or report totals');
+
+// Outdoor edit / delete / restore + History --------------------------------
+await asUser(ADMIN, async () => {
+  const editedItems = [
+    { category_name: 'Bread', product_id: PROD1, price_tag: 'White bread', unit: 'loaf', quantity: '8', unit_price: '18.00' },
+    { category_name: 'Cake', product_id: PROD2, price_tag: 'Chocolate cake', unit: 'piece', quantity: '5', unit_price: '50.00' },
+  ];
+  const edited = await rpc(`public.admin_save_record('outdoor_delivery', ${j({ id: OUT_DEL1, business_date: ADDIS_TODAY, note: 'Edited drop', items: editedItems })})`);
+  ok(Number(edited.total) === 394, 'editing an outdoor delivery recalculates its total');
+  const editHist = await histRow(await histId('outdoor_delivery', OUT_DEL1, 'edit'));
+  ok(Number(editHist.old_values.total) === 430 && Number(editHist.new_values.total) === 394 &&
+     editHist.actor_id === ADMIN && editHist.actor_name === 'Alfiya Admin',
+    'outdoor delivery edit saves old and new totals with who in History');
+  let ov = await rpc('public.outdoor_overview()');
+  ok(Number(ov[0].delivered) === 394 && Number(ov[0].balance) === -106 && Number(ov[0].advance) === 106,
+    'outdoor overview follows the edited delivery total');
+
+  const shopEdit = await rpc(`public.admin_save_record('outdoor_shop', ${j({ id: OUT1, owner_contact: 'Abebe K.', phone: '0911223344', notes: 'Pays on Friday' })})`);
+  ok(shopEdit.owner_contact === 'Abebe K.', 'admin edits an outdoor shop');
+  const seHist = await histRow(await histId('outdoor_shop', OUT1, 'edit'));
+  ok(seHist.old_values.owner_contact === 'Abebe' && seHist.new_values.owner_contact === 'Abebe K.',
+    'outdoor shop edit saves old and new values in History');
+
+  const pe = await rpc(`public.admin_save_record('outdoor_payment', ${j({ id: OUT_PAY2, amount: '80.00', method: 'telebirr', reference: 'TB-7781', business_date: ADDIS_TODAY })})`);
+  ok(Number(pe.amount) === 80, 'admin edits an outdoor payment');
+  ov = await rpc('public.outdoor_overview()');
+  ok(Number(ov[0].paid) === 630 && Number(ov[0].balance) === -136,
+    'outdoor overview follows the edited payment amount');
+  await rpc(`public.admin_save_record('outdoor_payment', ${j({ id: OUT_PAY2, amount: '50.00', method: 'telebirr', reference: 'TB-7781' })})`);
+
+  await expectError(`select public.admin_delete_record('outdoor_payment', '${OUT_PAY3}', 'x')`,
+    /3 to 300/i, 'delete reason must have 3 to 300 characters');
+  await rpc(`public.admin_delete_record('outdoor_payment', '${OUT_PAY3}', 'Wrong shop payment')`);
+  ov = await rpc('public.outdoor_overview()');
+  ok(Number(ov[0].paid) === 200 && Number(ov[0].balance) === 294 && Number(ov[0].advance) === 0,
+    'deleted outdoor payment leaves overview totals');
+  const stDel = await rpc(`public.outdoor_statement('${OUT1}')`);
+  ok(stDel.entries.length === 3 && !stDel.entries.some((e) => e.id === OUT_PAY3),
+    'deleted outdoor payment leaves the statement');
+  const payHistId = await histId('outdoor_payment', OUT_PAY3, 'delete');
+  const payHist = await histRow(payHistId);
+  ok(Number(payHist.old_values.amount) === 400 && payHist.reason === 'Wrong shop payment' &&
+     payHist.actor_id === ADMIN && payHist.actor_name === 'Alfiya Admin' && payHist.new_values.deleted_at !== null,
+    'deleted outdoor payment stays in History with who, when and why');
+  const restored = await rpc(`public.admin_restore_record(${payHistId})`);
+  ok(restored.deleted_at === null && (await histRow(await histId('outdoor_payment', OUT_PAY3, 'restore'))).action === 'restore',
+    'restoring an outdoor payment writes a restore row in History');
+  await expectError(`select public.admin_restore_record(${payHistId})`,
+    /not deleted/i, 'a record cannot be restored twice');
+  ov = await rpc('public.outdoor_overview()');
+  ok(Number(ov[0].paid) === 600 && Number(ov[0].advance) === 106,
+    'restored outdoor payment counts again in overview');
+
+  await rpc(`public.admin_delete_record('outdoor_delivery', '${OUT_DEL1}', 'Entered in error')`);
+  const repDel = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(repDel.summary.delivered) === 0 && Number(repDel.summary.paid) === 600 && repDel.entries.length === 3,
+    'deleted outdoor delivery leaves the report totals and entries');
+  await rpc(`public.admin_restore_record(${await histId('outdoor_delivery', OUT_DEL1, 'delete')})`);
+  const repRes = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(repRes.summary.delivered) === 394, 'restored outdoor delivery counts again in the report');
+
+  await rpc(`public.admin_delete_record('outdoor_shop', '${OUT1}', 'Closed account')`);
+  ov = await rpc('public.outdoor_overview()');
+  const repGone = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(ov.length === 0 && repGone.entries.length === 0 && Number(repGone.summary.delivered) === 0,
+    'deleted outdoor shop leaves overview and report');
+  await expectError(`select public.outdoor_statement('${OUT1}')`,
+    /not found/i, 'statement of a deleted outdoor shop is not available');
+  await rpc(`public.admin_restore_record(${await histId('outdoor_shop', OUT1, 'delete')})`);
+  ov = await rpc('public.outdoor_overview()');
+  ok(ov.length === 1 && Number(ov[0].balance) === -106,
+    'restored outdoor shop comes back with its balance');
+});
+
+// Cashier cannot call any admin edit / delete / restore RPC, and History is
+// admin only.
+await asUser(CASH1, async () => {
+  await expectError(`select public.admin_save_record('shop', ${j({ id: SHOP1, name: 'Hack' })})`, /Only an admin/i, 'cashier cannot edit a shop');
+  await expectError(`select public.admin_delete_record('sale', '${SALE1}', 'Not allowed')`, /Only an admin/i, 'cashier cannot delete a sale');
+  await expectError(`select public.admin_restore_record(1)`, /Only an admin/i, 'cashier cannot restore a record');
+  await expectError(`select public.admin_edit_sale(${j({ id: SALE1, items: [] })})`, /Only an admin/i, 'cashier cannot edit a sale');
+  await expectError(`select public.admin_edit_stock_delivery(${j({ id: SALE1 })})`, /Only an admin/i, 'cashier cannot edit a stock delivery');
+  await expectError(`select public.admin_edit_stock_entry(${j({ id: SALE1 })})`, /Only an admin/i, 'cashier cannot edit a stock entry');
+  ok((await db.query(`select count(*)::int n from public.record_history`)).rows[0].n === 0,
+    'History is read by the admin only (RLS)');
+  await expectError(`insert into public.record_history (entity_type, entity_id, action) values ('shop', '${SHOP1}', 'edit')`,
+    /row-level security|permission denied/i, 'cashier cannot write History directly');
+});
+
+// Seeded test records for category, price tag, shop and cashier -------------
+await db.exec(`insert into auth.users (id, email) values ('${CASH3}', 'new@alfiya.et')`);
+await db.exec(`insert into public.categories (id, name, sort_order) values ('${CAT_NEW}', 'TestCat', 9)`);
+await db.exec(`insert into public.products (id, category_id, name, price, unit, is_active) values ('${TAG_NEW}', '${CAT_NEW}', 'TestTag', 30.00, 'piece', true)`);
+await db.exec(`insert into public.shops (id, name) values ('${SHOP3}', 'Branch 3')`);
+await db.exec(`set role service_role; update public.profiles set full_name='New Cashier', shop_id='${SHOP1}', can_fill_stock=false where id='${CASH3}'; insert into public.shop_stock (shop_id, product_id, quantity) values ('${SHOP1}', '${TAG_NEW}', 10); reset role;`);
+
+await asUser(CASH1, async () => {
+  const r = await rpc(`public.create_sale('${saleArgs(SALE_TAG, { cash_received: '100.00', items: [line(TAG_NEW, 1)] })}'::jsonb)`);
+  ok(Number(r.sale.total) === 30, 'cashier can sell a new price tag');
+});
+await stockOf(SHOP1, TAG_NEW);
+
+// Category -----------------------------------------------------------------
+await asUser(ADMIN, async () => {
+  const cat = await rpc(`public.admin_save_record('category', ${j({ id: CAT_NEW, name: 'TestCat 2', reason: 'Fix name' })})`);
+  ok(cat.name === 'TestCat 2', 'admin edits a category');
+  const ch = await histRow(await histId('category', CAT_NEW, 'edit'));
+  ok(ch.old_values.name === 'TestCat' && ch.new_values.name === 'TestCat 2' && ch.reason === 'Fix name' && ch.actor_id === ADMIN,
+    'category edit saves old and new values in History');
+  await asUser(CASH1, async () => {
+    const seen = (await db.query(`select name from public.categories where id='${CAT_NEW}'`)).rows;
+    ok(seen.length === 1 && seen[0].name === 'TestCat 2', 'cashier sees the edited category name');
+  });
+  await rpc(`public.admin_delete_record('category', '${CAT_NEW}', 'Wrong category')`);
+  const row = (await db.query(`select deleted_at, deleted_by, delete_reason, is_active from public.categories where id='${CAT_NEW}'`)).rows[0];
+  ok(row.deleted_at !== null && row.deleted_by === ADMIN && row.delete_reason === 'Wrong category' && row.is_active === false,
+    'deleting a category is a soft delete');
+  await asUser(CASH1, async () => {
+    ok((await db.query(`select count(*)::int n from public.categories where id='${CAT_NEW}'`)).rows[0].n === 0,
+      'deleted category leaves the cashier selection');
+    const sold = (await db.query(`select category_name, product_name from public.sale_items where sale_id='${SALE_TAG}'`)).rows[0];
+    ok(sold.category_name === 'TestCat' && sold.product_name === 'TestTag',
+      'old sale lines keep the category and price tag names');
+  });
+  const chDel = await histRow(await histId('category', CAT_NEW, 'delete'));
+  ok(chDel.reason === 'Wrong category' && chDel.old_values.deleted_at === null && chDel.new_values.deleted_at !== null,
+    'category delete is kept in History with reason and who');
+  await rpc(`public.admin_restore_record(${await histId('category', CAT_NEW, 'delete')})`);
+  await asUser(CASH1, async () => {
+    ok((await db.query(`select count(*)::int n from public.categories where id='${CAT_NEW}'`)).rows[0].n === 1,
+      'restored category comes back in the cashier selection');
+  });
+});
+
+// Price tag ----------------------------------------------------------------
+await asUser(CASH1, async () => {
+  ok((await db.query(`select count(*)::int n from public.products where id='${TAG_NEW}'`)).rows[0].n === 1,
+    'cashier sees the active price tag');
+});
+await asUser(ADMIN, async () => {
+  const phBefore = (await db.query(`select count(*)::int n from public.price_history where product_id='${TAG_NEW}'`)).rows[0].n;
+  const tag = await rpc(`public.admin_save_record('price_tag', ${j({ id: TAG_NEW, name: 'TestTag 2', price: '35.00', unit: 'piece', reason: 'Price up' })})`);
+  ok(Number(tag.price) === 35 && tag.name === 'TestTag 2', 'admin edits a price tag');
+  const ph = (await db.query(`select old_price, new_price, changed_by from public.price_history where product_id='${TAG_NEW}' order by id desc limit 1`)).rows[0];
+  ok((await db.query(`select count(*)::int n from public.price_history where product_id='${TAG_NEW}'`)).rows[0].n === phBefore + 1 &&
+     Number(ph.old_price) === 30 && Number(ph.new_price) === 35 && ph.changed_by === ADMIN,
+    'price tag edit writes price history');
+  const th = await histRow(await histId('price_tag', TAG_NEW, 'edit'));
+  ok(Number(th.old_values.price) === 30 && Number(th.new_values.price) === 35 && th.actor_id === ADMIN,
+    'price tag edit saves old and new values in History');
+  await rpc(`public.admin_delete_record('price_tag', '${TAG_NEW}', 'No longer sold')`);
+  await asUser(CASH1, async () => {
+    ok((await db.query(`select count(*)::int n from public.products where id='${TAG_NEW}'`)).rows[0].n === 0,
+      'deleted price tag leaves the cashier selection');
+    ok((await db.query(`select product_name from public.sale_items where sale_id='${SALE_TAG}'`)).rows[0].product_name === 'TestTag',
+      'old sale lines keep the old price tag name');
+  });
+  await rpc(`public.admin_restore_record(${await histId('price_tag', TAG_NEW, 'delete')})`);
+  await asUser(CASH1, async () => {
+    ok((await db.query(`select count(*)::int n from public.products where id='${TAG_NEW}'`)).rows[0].n === 1,
+      'restored price tag comes back in the cashier selection');
+  });
+});
+
+// Shop ---------------------------------------------------------------------
+await asUser(ADMIN, async () => {
+  const sh = await rpc(`public.admin_save_record('shop', ${j({ id: SHOP3, name: 'Branch Three', phone: '0900', reason: 'Rename' })})`);
+  ok(sh.name === 'Branch Three' && sh.phone === '0900', 'admin edits a branch shop');
+  const shHist = await histRow(await histId('shop', SHOP3, 'edit'));
+  ok(shHist.old_values.name === 'Branch 3' && shHist.new_values.name === 'Branch Three',
+    'shop edit saves old and new values in History');
+  await rpc(`public.admin_delete_record('shop', '${SHOP3}', 'Closed branch')`);
+  const row = (await db.query(`select name, is_active, deleted_at, delete_reason from public.shops where id='${SHOP3}'`)).rows[0];
+  ok(row.deleted_at !== null && row.is_active === false && row.delete_reason === 'Closed branch' && row.name === 'Branch Three',
+    'deleting a branch shop is a soft delete and keeps its name');
+  await asUser(CASH1, async () => {
+    ok((await db.query(`select count(*)::int n from public.shops where id='${SHOP3}'`)).rows[0].n === 0,
+      'deleted shop is not in the cashier shop list');
+  });
+  await rpc(`public.admin_restore_record(${await histId('shop', SHOP3, 'delete')})`);
+  const back = (await db.query(`select is_active, deleted_at from public.shops where id='${SHOP3}'`)).rows[0];
+  ok(back.deleted_at === null && back.is_active === true, 'restored branch shop is active again');
+});
+
+// Cashier ------------------------------------------------------------------
+await asUser(CASH3, async () => {
+  ok((await db.query(`select count(*)::int n from public.profiles where id='${CASH3}'`)).rows[0].n === 1,
+    'new cashier can read their own profile');
+});
+await asUser(ADMIN, async () => {
+  const c = await rpc(`public.admin_save_record('cashier', ${j({ id: CASH3, full_name: 'New Cashier 2', can_discount: true, reason: 'Give discount right' })})`);
+  ok(c.full_name === 'New Cashier 2' && c.can_discount === true && c.can_fill_stock === false,
+    'admin edits a cashier and keeps untouched rights');
+  const cHist = await histRow(await histId('cashier', CASH3, 'edit'));
+  ok(cHist.old_values.full_name === 'New Cashier' && cHist.new_values.full_name === 'New Cashier 2' && cHist.new_values.can_discount === true,
+    'cashier edit saves old and new values in History');
+  await expectError(`select public.admin_delete_record('cashier', '${ADMIN}', 'Delete myself')`,
+    /own account/i, 'admin cannot delete their own account');
+  await rpc(`public.admin_delete_record('cashier', '${CASH3}', 'Left the shop')`);
+  const row = (await db.query(`select is_active, deleted_at, delete_reason from public.profiles where id='${CASH3}'`)).rows[0];
+  ok(row.deleted_at !== null && row.is_active === false && row.delete_reason === 'Left the shop',
+    'deleting a cashier disables the account and is a soft delete');
+  await asUser(CASH3, async () => {
+    ok((await db.query(`select count(*)::int n from public.profiles where id='${CASH3}'`)).rows[0].n === 0,
+      'deleted cashier cannot read their profile or log in again');
+  });
+  await rpc(`public.admin_restore_record(${await histId('cashier', CASH3, 'delete')})`);
+  await asUser(CASH3, async () => {
+    ok((await db.query(`select count(*)::int n from public.profiles where id='${CASH3}'`)).rows[0].n === 1,
+      'restored cashier can read their profile again');
+  });
+});
+
+// Money entry --------------------------------------------------------------
+await asUser(ADMIN, async () => {
+  const m = await rpc(`public.admin_save_record('money_entry', ${j({ id: ME_INCOME_CASH, amount: '120.00', reason: 'Cake order deposit', entry_type: 'income', paid_by: 'cash', business_date: ADDIS_TODAY })})`);
+  ok(Number(m.amount) === 120 && m.status === 'active', 'admin edits a money entry');
+  const mh = await histRow(await histId('money_entry', ME_INCOME_CASH, 'edit'));
+  ok(Number(mh.old_values.amount) === 80 && Number(mh.new_values.amount) === 120 && mh.actor_id === ADMIN,
+    'money entry edit saves old and new values in History');
+  let rep = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(rep.summary.income_total) === 330, 'report uses the edited money entry amount');
+  await rpc(`public.admin_delete_record('money_entry', '${ME_INCOME_CASH}', 'Duplicate entry')`);
+  rep = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(rep.summary.income_total) === 210 && rep.entries.length === 4 && !rep.entries.some((e) => e.id === ME_INCOME_CASH),
+    'deleted money entry leaves report totals and list');
+  await rpc(`public.admin_restore_record(${await histId('money_entry', ME_INCOME_CASH, 'delete')})`);
+  rep = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(rep.summary.income_total) === 330 && rep.entries.length === 5 && rep.entries.some((e) => e.id === ME_INCOME_CASH),
+    'restored money entry counts again in the report');
+});
+await expectError(`update public.money_entries set amount = 5 where id='${ME_INCOME_CASH}'`,
+  /void a wrong entry|cannot be changed/i, 'restored money entry is still protected from direct edits');
+
+// Sale edit -----------------------------------------------------------------
+await asUser(CASH1, async () => {
+  const r = await rpc(`public.create_sale('${saleArgs(SALE_EDIT, { cash_received: '350.00', items: [line(PROD1, 4), line(PROD2, 1)] })}'::jsonb)`);
+  ok(Number(r.sale.total) === 330 && r.sale.receipt_edited === false, 'cashier saves a sale for edit tests');
+});
+const stockAfterSale = [await stockOf(SHOP1, PROD1), await stockOf(SHOP1, PROD2)];
+
+await asUser(ADMIN, async () => {
+  const repBefore = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  const before = Number(repBefore.summary.total);
+
+  await expectError(`select public.admin_edit_sale(${j({ id: SALE_EDIT, items: [{ product_id: PROD2, quantity: '999' }], cash_received: '99999' })})`,
+    /Not enough stock/i, 'sale edit fails when stock is not enough');
+  ok(await stockOf(SHOP1, PROD2) === stockAfterSale[1] &&
+     Number((await db.query(`select total from public.sales where id='${SALE_EDIT}'`)).rows[0].total) === 330,
+    'failed sale edit changes nothing (stock and total stay)');
+
+  const edit = await rpc(`public.admin_edit_sale(${j({ id: SALE_EDIT, items: [{ product_id: PROD1, quantity: '2', unit_price: '15.00' }, { product_id: PROD2, quantity: '1', unit_price: '250.00' }], discount_amount: '0', cash_received: '300.00', payment_method: 'cash', business_date: ADDIS_TODAY, reason: 'Customer changed order' })})`);
+  const es = edit.sale;
+  ok(Number(es.total) === 280 && es.receipt_edited === true && Number(es.change_amount) === 20,
+    'sale edit recalculates total and change');
+  ok(Number(es.receipt_snapshot.total) === 280 && es.receipt_snapshot.edited === true &&
+     Number(es.original_receipt_snapshot.total) === 330 &&
+     es.original_receipt_snapshot.lines.some((i) => i.product_id === PROD1 && Number(i.quantity) === 4),
+    'edited receipt is marked EDITED and keeps the original snapshot');
+  ok(await stockOf(SHOP1, PROD1) === stockAfterSale[0] + 2 && await stockOf(SHOP1, PROD2) === stockAfterSale[1],
+    'sale edit returns the removed quantity to stock');
+  const items = (await db.query(`select product_id, quantity, unit_price, line_total from public.sale_items where sale_id='${SALE_EDIT}' order by product_id`)).rows;
+  ok(items.length === 2, 'sale edit replaces the sale lines');
+  const mv = (await db.query(`select movement_type, quantity_change, reference_id from public.stock_movements where reference_id='${SALE_EDIT}' and movement_type='sale' order by id desc limit 1`)).rows[0];
+  ok(Number(mv.quantity_change) === 2 && mv.reference_id === SALE_EDIT, 'sale edit writes a stock correction row');
+  const repEdited = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(repEdited.summary.total) === before - 50, 'admin report total follows the edited sale');
+  const sh = await histRow(await histId('sale', SALE_EDIT, 'edit'));
+  ok(Number(sh.old_values.total) === 330 && sh.new_values.receipt_edited === true && sh.reason === 'Customer changed order' && sh.actor_id === ADMIN,
+    'sale edit saves old values and actor in History');
+  ok(Number(sh.new_values.total) === 280 && sh.new_values.original_receipt_snapshot !== null,
+    'sale edit History keeps the original snapshot');
+
+  const del = await rpc(`public.admin_delete_record('sale', '${SALE_EDIT}', 'Wrong order')`);
+  ok(del.deleted_at !== null && del.delete_reason === 'Wrong order', 'deleting a receipt is a soft delete');
+  ok(await stockOf(SHOP1, PROD1) === stockAfterSale[0] + 4 && await stockOf(SHOP1, PROD2) === stockAfterSale[1] + 1,
+    'deleting a sale returns all its stock in the same step');
+  const repDeleted = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(repDeleted.summary.total) === before - 330 &&
+     !repDeleted.entries.some((e) => e.id === SALE_EDIT) &&
+     repDeleted.by_price_tag.every((t) => Number(t.quantity) >= 0),
+    'deleted sale leaves report totals, entries and price tag totals');
+  await asUser(CASH1, async () => {
+    ok((await db.query(`select count(*)::int n from public.sales where id='${SALE_EDIT}'`)).rows[0].n === 0,
+      'deleted sale is hidden from the cashier');
+  });
+  const delHistId = await histId('sale', SALE_EDIT, 'delete');
+  const dh = await histRow(delHistId);
+  ok(dh.reason === 'Wrong order' && dh.actor_id === ADMIN && dh.actor_name === 'Alfiya Admin' && dh.old_values.receipt_edited === true,
+    'deleted receipt stays in History with who, when and why');
+  await rpc(`public.admin_restore_record(${delHistId})`);
+  ok(await stockOf(SHOP1, PROD1) === stockAfterSale[0] + 2 && await stockOf(SHOP1, PROD2) === stockAfterSale[1],
+    'restoring a sale takes its stock again');
+  const repRestored = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(repRestored.summary.total) === before - 50,
+    'restored sale counts again in the report');
+  await asUser(CASH1, async () => {
+    ok((await db.query(`select count(*)::int n from public.sales where id='${SALE_EDIT}'`)).rows[0].n === 1,
+      'restored sale is visible to the cashier again');
+  });
+  await expectError(`select public.admin_restore_record(${delHistId})`,
+    /not deleted/i, 'a restored sale cannot be restored twice');
+});
+
+// Stock delivery edit / delete / restore ------------------------------------
+const sdRow = (await db.query(`select id, shop_id from public.stock_deliveries where shop_id='${SHOP1}' and deleted_at is null order by created_at desc limit 1`)).rows[0];
+await asUser(ADMIN, async () => {
+  const item = (await db.query(`select product_id, quantity from public.stock_delivery_items where delivery_id='${sdRow.id}'`)).rows[0];
+  const prod = item.product_id;
+  const qty0 = Number(item.quantity);
+  const s0 = await stockOf(SHOP1, prod);
+  const rep0 = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  const updated = await rpc(`public.admin_edit_stock_delivery(${j({ id: sdRow.id, business_date: ADDIS_TODAY, note: 'Counted again', items: [{ product_id: prod, quantity: String(qty0 - 4) }], reason: 'Miscount' })})`);
+  ok(updated.delivery.id === sdRow.id, 'admin edits a stock delivery');
+  ok(await stockOf(SHOP1, prod) === s0 - 4, 'editing a stock delivery corrects stock by the difference');
+  const h = await histRow(await histId('stock_delivery', sdRow.id, 'edit'));
+  ok(h.reason === 'Miscount' && h.actor_id === ADMIN && h.new_values.note === 'Counted again',
+    'stock delivery edit saves old and new values in History');
+  const del = await rpc(`public.admin_delete_record('stock_delivery', '${sdRow.id}', 'Wrong branch')`);
+  ok(del.deleted_at !== null && await stockOf(SHOP1, prod) === s0 - 4 - (qty0 - 4),
+    'deleting a stock delivery removes its quantity from stock');
+  ok((await db.query(`select count(*)::int n from public.stock_deliveries where id='${sdRow.id}' and deleted_at is null`)).rows[0].n === 0,
+    'deleted stock delivery leaves the list');
+  const repDel = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(repDel.summary.total) === Number(rep0.summary.total), 'stock delivery delete does not change sales totals');
+  await rpc(`public.admin_restore_record(${await histId('stock_delivery', sdRow.id, 'delete')})`);
+  ok(await stockOf(SHOP1, prod) === s0 - 4, 'restoring a stock delivery adds its quantity back to stock');
+});
+
+// Stock entry edit / delete / restore ---------------------------------------
+const seRow = (await db.query(`select id, shop_id, product_id, movement_type, quantity_change from public.stock_entries where shop_id='${SHOP1}' and deleted_at is null and movement_type='damage' order by created_at desc limit 1`)).rows[0];
+await asUser(ADMIN, async () => {
+  const prod = seRow.product_id;
+  const q0 = Number(seRow.quantity_change);
+  const s0 = await stockOf(SHOP1, prod);
+  const updated = await rpc(`public.admin_edit_stock_entry(${j({ id: seRow.id, movement_type: 'damage', quantity: String(Math.abs(q0) + 1), note: 'More damaged', reason: 'Recount' })})`);
+  ok(Number(updated.quantity_change) === -(Math.abs(q0) + 1) && await stockOf(SHOP1, prod) === s0 - 1,
+    'editing a stock entry corrects stock by the difference');
+  const h = await histRow(await histId('stock_entry', seRow.id, 'edit'));
+  ok(Number(h.old_values.quantity_change) === q0 && Number(h.new_values.quantity_change) === -(Math.abs(q0) + 1) && h.actor_id === ADMIN,
+    'stock entry edit saves old and new values in History');
+  await rpc(`public.admin_delete_record('stock_entry', '${seRow.id}', 'Entered twice')`);
+  ok(await stockOf(SHOP1, prod) === s0 - 1 + Math.abs(q0) + 1,
+    'deleting a stock entry reverses its stock effect');
+  await rpc(`public.admin_restore_record(${await histId('stock_entry', seRow.id, 'delete')})`);
+  ok(await stockOf(SHOP1, prod) === s0 - 1, 'restoring a stock entry applies its effect again');
+});
+
+// History is admin-read and RLS is on for every table.
+await asUser(ADMIN, async () => {
+  const rows = await db.query(`select entity_type, action from public.record_history`);
+  ok(rows.rows.length > 15 && rows.rows.some((r) => r.action === 'restore') && rows.rows.some((r) => r.action === 'edit'),
+    'History holds edit, delete and restore rows');
+});
+ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,
+  'RLS is on for the outdoor and history tables too');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

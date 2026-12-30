@@ -8,6 +8,7 @@ import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/page_header.dart';
+import '../../../core/widgets/record_menu.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../../../core/widgets/state_views.dart';
 import '../data/shop_repository.dart';
@@ -47,6 +48,30 @@ class ShopsScreen extends ConsumerWidget {
       if (!context.mounted) return;
       ref.invalidate(shopsProvider);
       showAppSnackBar(context, 'Shop updated.');
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnackBar(context, mapError(error).message, error: true);
+      }
+    }
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref, Shop shop) async {
+    final reason = await showDeleteReasonDialog(
+      context,
+      title: 'Delete ${shop.name}?',
+      message:
+          'This shop leaves lists and selection. Old receipts keep the shop '
+          'name. It stays in History and can be restored.',
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await ref.read(shopRepositoryProvider).deleteShop(shop.id, reason);
+      if (!context.mounted) return;
+      ref.invalidate(shopsProvider);
+      showAppSnackBar(
+        context,
+        'Shop deleted. You can restore it from History.',
+      );
     } catch (error) {
       if (context.mounted) {
         showAppSnackBar(context, mapError(error).message, error: true);
@@ -127,6 +152,7 @@ class ShopsScreen extends ConsumerWidget {
                       return _ShopCard(
                         shop: shop,
                         onEdit: () => _edit(context, ref, shop),
+                        onDelete: () => _delete(context, ref, shop),
                         onToggle: () => _toggle(context, ref, shop),
                       );
                     },
@@ -145,11 +171,13 @@ class _ShopCard extends StatelessWidget {
   const _ShopCard({
     required this.shop,
     required this.onEdit,
+    required this.onDelete,
     required this.onToggle,
   });
 
   final Shop shop;
   final VoidCallback onEdit;
+  final VoidCallback onDelete;
   final VoidCallback onToggle;
 
   @override
@@ -207,17 +235,17 @@ class _ShopCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                RecordMenuButton(
+                  menuKey: Key('shop_menu_${shop.id}'),
+                  onEdit: onEdit,
+                  onDelete: onDelete,
+                ),
               ],
             ),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               children: [
-                TextButton.icon(
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Edit'),
-                ),
                 TextButton.icon(
                   onPressed: onToggle,
                   icon: Icon(

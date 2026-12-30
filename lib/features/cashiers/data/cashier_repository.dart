@@ -64,6 +64,7 @@ class CashierRepository {
           .from('profiles')
           .select(_select)
           .eq('role', 'cashier')
+          .isFilter('deleted_at', null)
           .order('full_name');
       return rows.map(AppProfile.fromMap).toList();
     } catch (error, stack) {
@@ -106,23 +107,40 @@ class CashierRepository {
     bool? canReprint,
     bool? canFillStock,
   }) async {
-    final body = <String, dynamic>{
-      'user_id': userId,
-      'action': 'update_profile',
+    final payload = <String, dynamic>{
+      'id': userId,
       'full_name': ?fullName,
       'shop_id': ?shopId,
       'can_discount': ?canDiscount,
       'can_reprint': ?canReprint,
       'can_fill_stock': ?canFillStock,
     };
-    final data = await _invoke('admin-manage-cashier', body);
-    final cashier = data['cashier'];
-    if (cashier is Map) {
-      // Keep the joined shop name when the server response has no join.
-      final profile = AppProfile.fromMap(Map<String, dynamic>.from(cashier));
-      return profile;
+    try {
+      final response = await _client.rpc(
+        'admin_save_record',
+        params: {'p_entity': 'cashier', 'p_payload': payload},
+      );
+      return AppProfile.fromMap(Map<String, dynamic>.from(response as Map));
+    } catch (error, stack) {
+      throw mapError(error, stack);
     }
-    throw const ServerFailure();
+  }
+
+  /// Soft delete of a cashier. The account is disabled and can no longer
+  /// sign in. The admin cannot delete their own account (checked on server).
+  Future<void> deleteCashier(String userId, String reason) async {
+    try {
+      await _client.rpc(
+        'admin_delete_record',
+        params: {
+          'p_entity': 'cashier',
+          'p_id': userId,
+          'p_reason': reason.trim(),
+        },
+      );
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
   }
 
   Future<AppProfile> setActive(String userId, bool active) async {

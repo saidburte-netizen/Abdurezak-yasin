@@ -2,13 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/errors/app_failure.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/page_header.dart';
+import '../../../core/widgets/record_menu.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_profile.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../data/cashier_repository.dart';
 
 class CashiersScreen extends ConsumerWidget {
@@ -19,6 +22,43 @@ class CashiersScreen extends ConsumerWidget {
     if (!context.mounted) return;
     if (created == true) {
       showAppSnackBar(context, 'Cashier created. They can sign in now.');
+    }
+  }
+
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    AppProfile cashier,
+  ) async {
+    final me = ref.read(currentProfileProvider);
+    if (me?.id == cashier.id) {
+      showAppSnackBar(
+        context,
+        'You cannot delete your own account.',
+        error: true,
+      );
+      return;
+    }
+    final reason = await showDeleteReasonDialog(
+      context,
+      title: 'Delete ${cashier.fullName}?',
+      message:
+          'This cashier can no longer sign in and leaves the list. Old '
+          'receipts keep their name. They stay in History and can be '
+          'restored.',
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await ref
+          .read(cashierRepositoryProvider)
+          .deleteCashier(cashier.id, reason);
+      if (!context.mounted) return;
+      ref.invalidate(cashiersProvider);
+      showAppSnackBar(context, 'Cashier deleted. They can no longer sign in.');
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnackBar(context, mapError(error).message, error: true);
+      }
     }
   }
 
@@ -71,6 +111,9 @@ class CashiersScreen extends ConsumerWidget {
                         cashier: cashier,
                         onTap: () =>
                             context.push('/admin/cashiers/${cashier.id}'),
+                        onEdit: () =>
+                            context.push('/admin/cashiers/${cashier.id}'),
+                        onDelete: () => _delete(context, ref, cashier),
                       );
                     },
                   );
@@ -85,10 +128,17 @@ class CashiersScreen extends ConsumerWidget {
 }
 
 class _CashierCard extends StatelessWidget {
-  const _CashierCard({required this.cashier, required this.onTap});
+  const _CashierCard({
+    required this.cashier,
+    required this.onTap,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   final AppProfile cashier;
   final VoidCallback onTap;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -166,6 +216,11 @@ class _CashierCard extends StatelessWidget {
                     ],
                   ],
                 ),
+              ),
+              RecordMenuButton(
+                menuKey: Key('cashier_menu_${cashier.id}'),
+                onEdit: onEdit,
+                onDelete: onDelete,
               ),
               const Icon(Icons.chevron_right, color: AppColors.textMuted),
             ],

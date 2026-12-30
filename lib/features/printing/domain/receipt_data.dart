@@ -98,6 +98,7 @@ class ReceiptData {
     required this.currency,
     this.paymentPhotoPath,
     this.isCopy = false,
+    this.isEdited = false,
     this.isPending = false,
     this.isPreview = false,
     this.isVoided = false,
@@ -131,6 +132,7 @@ class ReceiptData {
   /// Private storage path of the transfer photo, when there is one.
   final String? paymentPhotoPath;
   final bool isCopy;
+  final bool isEdited;
   final bool isPending;
 
   /// True for the preview shown before the sale is saved.
@@ -208,6 +210,7 @@ class ReceiptData {
         paymentPhotoPath:
             _text(snapshot['payment_photo_path']) ?? s.paymentPhotoPath,
         isCopy: isCopy,
+        isEdited: snapshot['edited'] == true || s.receiptEdited,
         isVoided: s.isVoided,
         voidReason: s.voidReason,
       );
@@ -285,6 +288,7 @@ class ReceiptData {
       currency: settings.currency,
       paymentPhotoPath: sale.paymentPhotoPath,
       isCopy: isCopy,
+      isEdited: false,
       isPending: !isPreview,
       isPreview: isPreview,
     );
@@ -316,6 +320,7 @@ class ReceiptData {
     currency: currency,
     paymentPhotoPath: paymentPhotoPath,
     isCopy: true,
+    isEdited: isEdited,
     isPending: isPending,
     isPreview: isPreview,
     isVoided: isVoided,
