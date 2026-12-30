@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/errors/app_failure.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/cashier_shell.dart';
 import '../../../core/widgets/state_views.dart';
@@ -16,75 +17,91 @@ import '../../sales/data/sale_catalog_repository.dart';
 import '../../sales/data/sales_repository.dart';
 import '../../sales/domain/sale.dart';
 import '../../settings/data/settings_repository.dart';
+import '../../settings/domain/shop_settings.dart';
 import '../../shops/domain/shop.dart';
 import '../../voids/data/void_repository.dart';
 import '../../voids/domain/void_request.dart';
 
 final saleDetailProvider = FutureProvider.autoDispose
     .family<SaleWithItems?, String>(
-      (ref, id) => ref.watch(salesRepositoryProvider).getOwnSale(id),
+      (ref, id) => ref.watch(salesRepositoryProvider).getSale(id),
     );
 
-/// One receipt of the cashier: view, reprint as COPY, and request a void.
+/// One receipt, for the cashier and the admin: the full digital receipt,
+/// saved from the receipt snapshot, with Print and Back buttons.
 class ReceiptDetailScreen extends ConsumerWidget {
-  const ReceiptDetailScreen({super.key, required this.saleId});
+  const ReceiptDetailScreen({
+    super.key,
+    required this.saleId,
+    this.adminMode = false,
+  });
 
   final String saleId;
+  final bool adminMode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(saleDetailProvider(saleId));
     final profile = ref.watch(currentProfileProvider);
+    final currentPath = adminMode ? '/admin/receipts' : '/cashier/receipts';
+    final listPath = adminMode ? '/admin/receipts' : '/cashier/receipts';
 
-    return CashierShell(
-      currentPath: '/cashier/receipts',
-      child: Padding(
-        padding: pagePadding(context),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextButton.icon(
-              onPressed: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else {
-                  context.go('/cashier/receipts');
-                }
-              },
-              icon: const Icon(Icons.arrow_back),
-              label: const Text('Back to receipts'),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: AsyncValueView<SaleWithItems?>(
-                value: detail,
-                onRetry: () => ref.invalidate(saleDetailProvider(saleId)),
-                builder: (context, data) {
-                  if (data == null) {
-                    return const EmptyView(
-                      icon: Icons.receipt_long_outlined,
-                      title: 'Receipt not found',
-                      message: 'This receipt is not on your account.',
-                    );
-                  }
-                  return _ReceiptBody(
-                    data: data,
-                    canReprint: profile?.canReprint ?? false,
+    final body = Padding(
+      padding: pagePadding(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton.icon(
+            onPressed: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go(listPath);
+              }
+            },
+            icon: const Icon(Icons.arrow_back),
+            label: const Text('Back'),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: AsyncValueView<SaleWithItems?>(
+              value: detail,
+              onRetry: () => ref.invalidate(saleDetailProvider(saleId)),
+              builder: (context, data) {
+                if (data == null) {
+                  return const EmptyView(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'Receipt not found',
+                    message: 'This receipt is not available for your account.',
                   );
-                },
-              ),
+                }
+                return _ReceiptBody(
+                  data: data,
+                  adminMode: adminMode,
+                  canReprint: adminMode || (profile?.canReprint ?? false),
+                );
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+
+    return adminMode
+        ? AdminShell(currentPath: currentPath, child: body)
+        : CashierShell(currentPath: currentPath, child: body);
   }
 }
 
 class _ReceiptBody extends ConsumerWidget {
-  const _ReceiptBody({required this.data, required this.canReprint});
+  const _ReceiptBody({
+    required this.data,
+    required this.adminMode,
+    required this.canReprint,
+  });
 
   final SaleWithItems data;
+  final bool adminMode;
   final bool canReprint;
 
   Future<void> _reprint(
@@ -209,7 +226,8 @@ class _ReceiptBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settingsAsync = ref.watch(shopSettingsProvider);
+    final settings =
+        ref.watch(shopSettingsProvider).value ?? ShopSettings.defaults;
     final requests =
         ref.watch(voidRequestsProvider).value ?? const <VoidRequest>[];
     final catalog = ref.watch(saleCatalogProvider).value;
@@ -223,138 +241,198 @@ class _ReceiptBody extends ConsumerWidget {
       }
     }
 
-    return settingsAsync.when(
-      loading: () => const LoadingView(),
-      error: (error, _) => ErrorView(
-        failure: mapError(error),
-        onRetry: () => ref.invalidate(shopSettingsProvider),
-      ),
-      data: (settings) {
-        final shop =
-            catalog?.shop ??
-            Shop(
-              id: data.sale.shopId,
-              name: data.sale.shopName ?? 'Shop',
-              address: null,
-              phone: null,
-              isActive: true,
-            );
-        final receipt = ReceiptData.fromSale(
-          sale: data,
-          settings: settings,
-          shop: shop,
-          cashierName: profile?.fullName ?? '',
-        );
-        final sale = data.sale;
-        final pendingRequest = latestRequest?.status == VoidStatus.pending;
-        final canRequestVoid = !sale.isVoided && !pendingRequest;
+    {
+      final shop =
+          catalog?.shop ??
+          Shop(
+            id: data.sale.shopId,
+            name: data.sale.shopName ?? 'Shop',
+            address: null,
+            phone: null,
+            isActive: true,
+          );
+      // The snapshot saved at the time of sale is used, so later settings
+      // or price changes never alter this receipt.
+      final receipt = ReceiptData.fromSale(
+        sale: data,
+        settings: settings,
+        shop: shop,
+        cashierName: profile?.fullName ?? '',
+      );
+      final sale = data.sale;
+      final pendingRequest = latestRequest?.status == VoidStatus.pending;
+      final canRequestVoid = !adminMode && !sale.isVoided && !pendingRequest;
 
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 860;
-            final preview = Center(
-              child: SingleChildScrollView(
-                child: Material(
-                  elevation: 1,
-                  color: Colors.white,
-                  child: ReceiptView(data: receipt, width: 320),
-                ),
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 860;
+          final preview = Center(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Material(
+                    elevation: 1,
+                    color: Colors.white,
+                    child: ReceiptView(data: receipt, width: 320),
+                  ),
+                  if ((receipt.paymentPhotoPath ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _TransferPhoto(path: receipt.paymentPhotoPath!),
+                  ],
+                ],
               ),
-            );
-            final actions = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            ),
+          );
+          final actions = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (sale.isVoided)
+                _StatusCard(
+                  color: const Color(0xFFFADAD7),
+                  icon: Icons.block,
+                  title: 'This sale is voided',
+                  message: sale.voidReason == null
+                      ? 'Stock was returned.'
+                      : 'Reason: ${sale.voidReason}',
+                ),
+              if (pendingRequest)
+                const _StatusCard(
+                  color: Color(0xFFFFF6E5),
+                  icon: Icons.hourglass_top,
+                  title: 'Void request waiting',
+                  message: 'Your admin will review the request soon.',
+                ),
+              if (latestRequest?.status == VoidStatus.rejected)
+                _StatusCard(
+                  color: const Color(0xFFFADAD7),
+                  icon: Icons.close,
+                  title: 'Void request rejected',
+                  message:
+                      latestRequest?.reviewNote == null ||
+                          latestRequest!.reviewNote!.isEmpty
+                      ? 'The sale stays completed.'
+                      : 'Note: ${latestRequest.reviewNote}',
+                ),
+              if ((latestRequest?.status == VoidStatus.approved) &&
+                  !sale.isVoided)
+                const _StatusCard(
+                  color: Color(0xFFD7EFE3),
+                  icon: Icons.check_circle_outline,
+                  title: 'Void approved',
+                  message: 'The sale is voided and stock is restored.',
+                ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                key: const Key('receipt_print'),
+                onPressed: canReprint
+                    ? () => _reprint(context, ref, receipt)
+                    : null,
+                icon: const Icon(Icons.print),
+                label: Text(adminMode ? 'Print copy' : 'Reprint copy'),
+              ),
+              if (!canReprint)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Your admin has not given you the reprint permission.',
+                    style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              if (canRequestVoid)
+                OutlinedButton.icon(
+                  onPressed: () => _requestVoid(context, ref, sale),
+                  icon: const Icon(Icons.assignment_return_outlined),
+                  label: const Text('Request void'),
+                ),
+              const SizedBox(height: 12),
+              const Text(
+                'A reprint is marked COPY. You cannot edit or delete a sale; '
+                'only the admin can approve a void.',
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+              ),
+            ],
+          );
+          if (wide) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (sale.isVoided)
-                  _StatusCard(
-                    color: const Color(0xFFFADAD7),
-                    icon: Icons.block,
-                    title: 'This sale is voided',
-                    message: sale.voidReason == null
-                        ? 'Stock was returned.'
-                        : 'Reason: ${sale.voidReason}',
-                  ),
-                if (pendingRequest)
-                  const _StatusCard(
-                    color: Color(0xFFFFF6E5),
-                    icon: Icons.hourglass_top,
-                    title: 'Void request waiting',
-                    message: 'Your admin will review the request soon.',
-                  ),
-                if (latestRequest?.status == VoidStatus.rejected)
-                  _StatusCard(
-                    color: const Color(0xFFFADAD7),
-                    icon: Icons.close,
-                    title: 'Void request rejected',
-                    message:
-                        latestRequest?.reviewNote == null ||
-                            latestRequest!.reviewNote!.isEmpty
-                        ? 'The sale stays completed.'
-                        : 'Note: ${latestRequest.reviewNote}',
-                  ),
-                if ((latestRequest?.status == VoidStatus.approved) &&
-                    !sale.isVoided)
-                  const _StatusCard(
-                    color: Color(0xFFD7EFE3),
-                    icon: Icons.check_circle_outline,
-                    title: 'Void approved',
-                    message: 'The sale is voided and stock is restored.',
-                  ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: canReprint
-                      ? () => _reprint(context, ref, receipt)
-                      : null,
-                  icon: const Icon(Icons.print),
-                  label: const Text('Reprint copy'),
-                ),
-                if (!canReprint)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6),
-                    child: Text(
-                      'Your admin has not given you the reprint permission.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                if (canRequestVoid)
-                  OutlinedButton.icon(
-                    onPressed: () => _requestVoid(context, ref, sale),
-                    icon: const Icon(Icons.assignment_return_outlined),
-                    label: const Text('Request void'),
-                  ),
-                const SizedBox(height: 12),
-                const Text(
-                  'A reprint is marked COPY. You cannot edit or delete a sale; '
-                  'only the admin can approve a void.',
-                  style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-                ),
+                Expanded(child: preview),
+                const SizedBox(width: 24),
+                SizedBox(width: 340, child: actions),
               ],
             );
-            if (wide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: preview),
-                  const SizedBox(width: 24),
-                  SizedBox(width: 340, child: actions),
-                ],
-              );
-            }
-            return SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(alignment: Alignment.topCenter, child: preview),
-                  const SizedBox(height: 20),
-                  actions,
-                  const SizedBox(height: 24),
-                ],
-              ),
-            );
-          },
+          }
+          return SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(alignment: Alignment.topCenter, child: preview),
+                const SizedBox(height: 20),
+                actions,
+                const SizedBox(height: 24),
+              ],
+            ),
+          );
+        },
+      );
+    }
+  }
+}
+
+/// The transfer photo saved with the sale. Only the admin and the selling
+/// cashier can open the private payment-proofs bucket.
+class _TransferPhoto extends ConsumerWidget {
+  const _TransferPhoto({required this.path});
+
+  final String path;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return FutureBuilder<String?>(
+      future: ref.read(salesRepositoryProvider).paymentProofUrl(path),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox(
+            width: 200,
+            height: 60,
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          );
+        }
+        final url = snapshot.data;
+        if (url == null) {
+          return const Text(
+            'The transfer photo is not available now.',
+            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+          );
+        }
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Transfer photo',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 300,
+                    maxHeight: 320,
+                  ),
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) =>
+                        const Text('Could not load the transfer photo.'),
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );

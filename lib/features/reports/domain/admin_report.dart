@@ -1,4 +1,5 @@
 import '../../../core/validation/validators.dart';
+import '../../money/domain/money_entry.dart';
 
 /// Totals for a set of completed sales.
 class ReportTotals {
@@ -14,6 +15,11 @@ class ReportTotals {
     required this.bankTotal,
     required this.telebirrTotal,
     required this.transferTotal,
+    this.incomeTotal = 0,
+    this.expenseTotal = 0,
+    this.netResult = 0,
+    this.cashIncome = 0,
+    this.cashExpense = 0,
     required this.itemsSold,
   });
 
@@ -28,6 +34,11 @@ class ReportTotals {
   final num bankTotal;
   final num telebirrTotal;
   final num transferTotal;
+  final num incomeTotal;
+  final num expenseTotal;
+  final num netResult;
+  final num cashIncome;
+  final num cashExpense;
   final num itemsSold;
 
   static const ReportTotals empty = ReportTotals(
@@ -42,6 +53,11 @@ class ReportTotals {
     bankTotal: 0,
     telebirrTotal: 0,
     transferTotal: 0,
+    incomeTotal: 0,
+    expenseTotal: 0,
+    netResult: 0,
+    cashIncome: 0,
+    cashExpense: 0,
     itemsSold: 0,
   );
 
@@ -58,6 +74,11 @@ class ReportTotals {
       bankTotal: Validators.parseNumeric(map['bank_total']),
       telebirrTotal: Validators.parseNumeric(map['telebirr_total']),
       transferTotal: Validators.parseNumeric(map['transfer_total']),
+      incomeTotal: Validators.parseNumeric(map['income_total']),
+      expenseTotal: Validators.parseNumeric(map['expense_total']),
+      netResult: Validators.parseNumeric(map['net_result']),
+      cashIncome: Validators.parseNumeric(map['cash_income']),
+      cashExpense: Validators.parseNumeric(map['cash_expense']),
       itemsSold: Validators.parseNumeric(map['items_sold']),
     );
   }
@@ -75,6 +96,8 @@ class ReportGroup {
     required this.telebirrTotal,
     required this.transferTotal,
     required this.itemsSold,
+    this.incomeTotal = 0,
+    this.expenseTotal = 0,
     this.date,
   });
 
@@ -88,6 +111,8 @@ class ReportGroup {
   final num telebirrTotal;
   final num transferTotal;
   final num itemsSold;
+  final num incomeTotal;
+  final num expenseTotal;
 
   factory ReportGroup.fromMap(Map<String, dynamic> map) {
     final date = map['date'];
@@ -102,6 +127,8 @@ class ReportGroup {
       telebirrTotal: Validators.parseNumeric(map['telebirr_total']),
       transferTotal: Validators.parseNumeric(map['transfer_total']),
       itemsSold: Validators.parseNumeric(map['items_sold']),
+      incomeTotal: Validators.parseNumeric(map['income_total']),
+      expenseTotal: Validators.parseNumeric(map['expense_total']),
     );
   }
 }
@@ -144,6 +171,7 @@ class AdminReport {
     required this.byShop,
     required this.byDay,
     required this.byPriceTag,
+    this.entries = const [],
   });
 
   final DateTime from;
@@ -153,6 +181,7 @@ class AdminReport {
   final List<ReportGroup> byShop;
   final List<ReportGroup> byDay;
   final List<ReportPriceTag> byPriceTag;
+  final List<MoneyEntry> entries;
 
   factory AdminReport.fromMap(Map<String, dynamic> map) {
     List<ReportGroup> groups(Object? raw) => raw is List
@@ -162,6 +191,7 @@ class AdminReport {
               .toList()
         : const [];
     final rawTags = map['by_price_tag'];
+    final rawEntries = map['entries'];
     return AdminReport(
       from: DateTime.parse(map['from'] as String),
       to: DateTime.parse(map['to'] as String),
@@ -177,6 +207,12 @@ class AdminReport {
                 .map(
                   (e) => ReportPriceTag.fromMap(Map<String, dynamic>.from(e)),
                 )
+                .toList()
+          : const [],
+      entries: rawEntries is List
+          ? rawEntries
+                .whereType<Map>()
+                .map((e) => MoneyEntry.fromMap(Map<String, dynamic>.from(e)))
                 .toList()
           : const [],
     );

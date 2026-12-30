@@ -13,6 +13,7 @@ import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../cashiers/data/cashier_repository.dart';
+import '../../money/presentation/money_entries_card.dart';
 import '../../reports/data/reports_repository.dart';
 import '../../reports/domain/admin_report.dart';
 import '../../reports/domain/dashboard_snapshot.dart';
@@ -42,6 +43,7 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
     'shop_stock',
     'daily_closings',
     'settings',
+    'money_entries',
   ];
 
   @override
@@ -118,8 +120,8 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
                     ? 'Dashboard'
                     : 'Welcome, ${profile.fullName}',
                 subtitle:
-                    'Live sales, cash and transfer, stock, low stock, '
-                    'cashiers and recent receipts.',
+                    'Live sales, extra income, expenses, net result, cash in '
+                    'the drawer, stock and recent receipts.',
                 actions: [
                   FilledButton.icon(
                     key: const Key('dashboard_new_sale'),
@@ -279,6 +281,30 @@ class _DashboardBody extends StatelessWidget {
         'dash_items',
       ),
       _DashTileData(
+        'Extra income today',
+        Formatters.money(snapshot.incomeTotal),
+        Icons.south_west,
+        'dash_income',
+      ),
+      _DashTileData(
+        'Expenses today',
+        Formatters.money(snapshot.expenseTotal),
+        Icons.north_east,
+        'dash_expense',
+      ),
+      _DashTileData(
+        'Net result today',
+        Formatters.money(snapshot.netResult),
+        Icons.balance,
+        'dash_net',
+      ),
+      _DashTileData(
+        'Expected cash in drawer',
+        Formatters.money(snapshot.expectedCash),
+        Icons.account_balance_wallet_outlined,
+        'dash_expected_cash',
+      ),
+      _DashTileData(
         'This month',
         Formatters.money(snapshot.monthTotal),
         Icons.calendar_month_outlined,
@@ -344,6 +370,15 @@ class _DashboardBody extends StatelessWidget {
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 16),
+        MoneyEntriesCard(
+          entries: snapshot.moneyEntries,
+          title: 'Money today',
+          subtitle:
+              'Expenses and extra income today. Expected cash = cash sales + '
+              'cash income - cash expenses.',
+          showShop: true,
         ),
         const SizedBox(height: 16),
         Card(
@@ -796,6 +831,12 @@ class _ManageCard extends StatelessWidget {
     final theme = Theme.of(context);
     final links = <_ManageLink>[
       _ManageLink(
+        'Money',
+        'Expenses, extra income, void and totals.',
+        Icons.savings_outlined,
+        '/admin/money',
+      ),
+      _ManageLink(
         'Reports',
         'Per cashier, shop and period. CSV and PDF.',
         Icons.bar_chart_outlined,
@@ -967,6 +1008,12 @@ class _QuickActions extends StatelessWidget {
                   onPressed: () => context.go('/admin/deliveries'),
                   icon: const Icon(Icons.local_shipping_outlined),
                   label: const Text('Record delivery'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('quick_money'),
+                  onPressed: () => context.go('/admin/money'),
+                  icon: const Icon(Icons.savings_outlined),
+                  label: const Text('Add expense or income'),
                 ),
               ],
             ),

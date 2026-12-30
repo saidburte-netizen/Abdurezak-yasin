@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 
@@ -11,6 +12,7 @@ import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../money/presentation/money_entries_card.dart';
 import '../../sales/domain/money.dart';
 import '../data/report_export.dart';
 import '../data/report_pdf_builder.dart';
@@ -156,6 +158,12 @@ class _DayReportScreenState extends ConsumerState<DayReportScreen> {
                   'Cash, bank, Telebirr, receipts, items sold, received, '
                   'remaining, counted cash and difference.',
               actions: [
+                OutlinedButton.icon(
+                  key: const Key('day_money_button'),
+                  onPressed: () => context.go('/cashier/money'),
+                  icon: const Icon(Icons.savings_outlined),
+                  label: const Text('Money'),
+                ),
                 _DateBar(
                   date: _date,
                   onPrevious: () => _moveDay(-1),
@@ -230,6 +238,8 @@ class _ReportBody extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             _ItemsCard(report: data),
+            const SizedBox(height: 16),
+            MoneyEntriesCard(entries: data.entries),
             const SizedBox(height: 16),
             Wrap(
               spacing: 10,
@@ -370,11 +380,46 @@ class _SummaryGrid extends StatelessWidget {
         key: 'day_items_sold',
       ),
       _SummaryData(
+        'Extra income',
+        Formatters.money(report.incomeTotal),
+        Icons.south_west,
+        AppColors.accent,
+        key: 'day_income',
+      ),
+      _SummaryData(
+        'Expenses',
+        Formatters.money(report.expenseTotal),
+        Icons.north_east,
+        AppColors.danger,
+        key: 'day_expense',
+      ),
+      _SummaryData(
+        'Net result',
+        Formatters.money(report.netResult),
+        Icons.balance,
+        AppColors.primary,
+        key: 'day_net',
+      ),
+      _SummaryData(
         'Expected cash',
         Formatters.money(report.expectedCash),
         Icons.account_balance_wallet_outlined,
         AppColors.primary,
         key: 'day_expected_cash',
+      ),
+      _SummaryData(
+        'Cash income',
+        Formatters.money(report.cashIncome),
+        Icons.money_outlined,
+        AppColors.accent,
+        key: 'day_cash_income',
+      ),
+      _SummaryData(
+        'Cash expenses',
+        Formatters.money(report.cashExpense),
+        Icons.money_off_outlined,
+        AppColors.danger,
+        key: 'day_cash_expense',
       ),
       _SummaryData(
         'Difference',

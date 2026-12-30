@@ -63,7 +63,9 @@ class SalesRepository {
       'id, receipt_number, shop_id, cashier_id, status, subtotal, '
       'discount_amount, tax_amount, total, payment_method, payment_reference, '
       'payment_photo_path, cash_received, change_amount, business_date, '
-      'created_at, voided_at, void_reason';
+      'created_at, voided_at, void_reason, receipt_snapshot, '
+      'cashier:profiles!sales_cashier_id_fkey(full_name), '
+      'shop:shops!sales_shop_id_fkey(name)';
   static const String _itemSelect =
       'sale_id, product_id, product_name, category_name, unit, quantity, '
       'unit_price, line_total';
@@ -95,7 +97,7 @@ class SalesRepository {
     }
   }
 
-  /// A short-lived link to view a payment photo (admin or the sale owner).
+  /// Short-lived link to view a payment photo (admin or the sale owner).
   Future<String?> paymentProofUrl(String path) async {
     try {
       return await _client.storage
@@ -105,6 +107,8 @@ class SalesRepository {
       return null;
     }
   }
+
+  /// Recent receipts of the signed-in cashier, newest first.
 
   /// Calls the `create_sale` RPC. Safe to retry with the same sale id.
   Future<SaleWithItems> createSale(Map<String, dynamic> payload) async {
@@ -172,7 +176,10 @@ class SalesRepository {
     }
   }
 
-  Future<SaleWithItems?> getOwnSale(String id) async {
+  Future<SaleWithItems?> getOwnSale(String id) => getSale(id);
+
+  /// One receipt with its lines. RLS allows the owner cashier and admins.
+  Future<SaleWithItems?> getSale(String id) async {
     try {
       final row = await _client
           .from('sales')

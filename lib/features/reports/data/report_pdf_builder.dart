@@ -156,6 +156,13 @@ class ReportPdfBuilder {
               'Tax ${_m(s.tax)}   Voided ${s.voidedCount} (${_m(s.voidedTotal)})',
               style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
             ),
+            pw.SizedBox(height: 3),
+            pw.Text(
+              'Extra income ${_m(s.incomeTotal)}   Expenses '
+              '${_m(s.expenseTotal)}   Net result ${_m(s.netResult)}   '
+              'Expected cash ${_m(s.cashTotal + s.cashIncome - s.cashExpense)}',
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+            ),
           ]),
           _section(context, 'Per day', [
             _table(
@@ -243,6 +250,33 @@ class ReportPdfBuilder {
               flex: const [24, 14, 10, 14],
             ),
           ]),
+          _section(context, 'Expenses and extra income entries', [
+            _table(
+              context,
+              headers: const [
+                'Time',
+                'Type',
+                'Reason',
+                'Amount',
+                'Paid by',
+                'Recorded by',
+                'Status',
+              ],
+              rows: [
+                for (final e in report.entries)
+                  [
+                    Formatters.dateTime(e.recordedAt),
+                    e.entryType.label,
+                    e.reason,
+                    _m(e.amount),
+                    e.paidBy.label,
+                    e.recordedByName,
+                    e.isVoided ? 'VOIDED' : 'Active',
+                  ],
+              ],
+              flex: const [16, 8, 24, 10, 9, 14, 9],
+            ),
+          ]),
         ],
       ),
     );
@@ -303,6 +337,14 @@ class ReportPdfBuilder {
               flex: const [8, 9, 12, 11, 11, 11, 12],
             ),
             pw.SizedBox(height: 6),
+            pw.SizedBox(height: 3),
+            pw.Text(
+              'Extra income ${_m(report.incomeTotal)}   Expenses '
+              '${_m(report.expenseTotal)}   Net result '
+              '${_m(report.netResult)}',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+            pw.SizedBox(height: 3),
             pw.Text(
               'Expected cash ${_m(report.expectedCash)}   '
               'Counted cash ${_m(report.countedCash)}   '
@@ -333,6 +375,33 @@ class ReportPdfBuilder {
                   ],
               ],
               flex: const [22, 12, 10, 8, 10, 14],
+            ),
+          ]),
+          _section(context, 'Expenses and extra income entries', [
+            _table(
+              context,
+              headers: const [
+                'Time',
+                'Type',
+                'Reason',
+                'Amount',
+                'Paid by',
+                'Recorded by',
+                'Status',
+              ],
+              rows: [
+                for (final e in report.entries)
+                  [
+                    Formatters.dateTime(e.recordedAt),
+                    e.entryType.label,
+                    e.reason,
+                    _m(e.amount),
+                    e.paidBy.label,
+                    e.recordedByName,
+                    e.isVoided ? 'VOIDED' : 'Active',
+                  ],
+              ],
+              flex: const [16, 8, 24, 10, 9, 14, 9],
             ),
           ]),
         ],

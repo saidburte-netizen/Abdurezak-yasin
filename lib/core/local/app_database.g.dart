@@ -2071,6 +2071,472 @@ class OfflineSalesCompanion extends UpdateCompanion<OfflineSale> {
   }
 }
 
+class $OfflineMoneyEntriesTable extends OfflineMoneyEntries
+    with TableInfo<$OfflineMoneyEntriesTable, OfflineMoneyEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OfflineMoneyEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _shopIdMeta = const VerificationMeta('shopId');
+  @override
+  late final GeneratedColumn<String> shopId = GeneratedColumn<String>(
+    'shop_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _recordedByMeta = const VerificationMeta(
+    'recordedBy',
+  );
+  @override
+  late final GeneratedColumn<String> recordedBy = GeneratedColumn<String>(
+    'recorded_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  @override
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    shopId,
+    recordedBy,
+    payload,
+    syncStatus,
+    lastError,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'offline_money_entries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OfflineMoneyEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('shop_id')) {
+      context.handle(
+        _shopIdMeta,
+        shopId.isAcceptableOrUnknown(data['shop_id']!, _shopIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_shopIdMeta);
+    }
+    if (data.containsKey('recorded_by')) {
+      context.handle(
+        _recordedByMeta,
+        recordedBy.isAcceptableOrUnknown(data['recorded_by']!, _recordedByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_recordedByMeta);
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OfflineMoneyEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OfflineMoneyEntry(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      shopId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}shop_id'],
+      )!,
+      recordedBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}recorded_by'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $OfflineMoneyEntriesTable createAlias(String alias) {
+    return $OfflineMoneyEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class OfflineMoneyEntry extends DataClass
+    implements Insertable<OfflineMoneyEntry> {
+  final String id;
+  final String shopId;
+  final String recordedBy;
+  final String payload;
+  final String syncStatus;
+  final String? lastError;
+  final DateTime createdAt;
+  const OfflineMoneyEntry({
+    required this.id,
+    required this.shopId,
+    required this.recordedBy,
+    required this.payload,
+    required this.syncStatus,
+    this.lastError,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['shop_id'] = Variable<String>(shopId);
+    map['recorded_by'] = Variable<String>(recordedBy);
+    map['payload'] = Variable<String>(payload);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  OfflineMoneyEntriesCompanion toCompanion(bool nullToAbsent) {
+    return OfflineMoneyEntriesCompanion(
+      id: Value(id),
+      shopId: Value(shopId),
+      recordedBy: Value(recordedBy),
+      payload: Value(payload),
+      syncStatus: Value(syncStatus),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory OfflineMoneyEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OfflineMoneyEntry(
+      id: serializer.fromJson<String>(json['id']),
+      shopId: serializer.fromJson<String>(json['shopId']),
+      recordedBy: serializer.fromJson<String>(json['recordedBy']),
+      payload: serializer.fromJson<String>(json['payload']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'shopId': serializer.toJson<String>(shopId),
+      'recordedBy': serializer.toJson<String>(recordedBy),
+      'payload': serializer.toJson<String>(payload),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'lastError': serializer.toJson<String?>(lastError),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  OfflineMoneyEntry copyWith({
+    String? id,
+    String? shopId,
+    String? recordedBy,
+    String? payload,
+    String? syncStatus,
+    Value<String?> lastError = const Value.absent(),
+    DateTime? createdAt,
+  }) => OfflineMoneyEntry(
+    id: id ?? this.id,
+    shopId: shopId ?? this.shopId,
+    recordedBy: recordedBy ?? this.recordedBy,
+    payload: payload ?? this.payload,
+    syncStatus: syncStatus ?? this.syncStatus,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  OfflineMoneyEntry copyWithCompanion(OfflineMoneyEntriesCompanion data) {
+    return OfflineMoneyEntry(
+      id: data.id.present ? data.id.value : this.id,
+      shopId: data.shopId.present ? data.shopId.value : this.shopId,
+      recordedBy: data.recordedBy.present
+          ? data.recordedBy.value
+          : this.recordedBy,
+      payload: data.payload.present ? data.payload.value : this.payload,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineMoneyEntry(')
+          ..write('id: $id, ')
+          ..write('shopId: $shopId, ')
+          ..write('recordedBy: $recordedBy, ')
+          ..write('payload: $payload, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('lastError: $lastError, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    shopId,
+    recordedBy,
+    payload,
+    syncStatus,
+    lastError,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OfflineMoneyEntry &&
+          other.id == this.id &&
+          other.shopId == this.shopId &&
+          other.recordedBy == this.recordedBy &&
+          other.payload == this.payload &&
+          other.syncStatus == this.syncStatus &&
+          other.lastError == this.lastError &&
+          other.createdAt == this.createdAt);
+}
+
+class OfflineMoneyEntriesCompanion extends UpdateCompanion<OfflineMoneyEntry> {
+  final Value<String> id;
+  final Value<String> shopId;
+  final Value<String> recordedBy;
+  final Value<String> payload;
+  final Value<String> syncStatus;
+  final Value<String?> lastError;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const OfflineMoneyEntriesCompanion({
+    this.id = const Value.absent(),
+    this.shopId = const Value.absent(),
+    this.recordedBy = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OfflineMoneyEntriesCompanion.insert({
+    required String id,
+    required String shopId,
+    required String recordedBy,
+    required String payload,
+    this.syncStatus = const Value.absent(),
+    this.lastError = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       shopId = Value(shopId),
+       recordedBy = Value(recordedBy),
+       payload = Value(payload),
+       createdAt = Value(createdAt);
+  static Insertable<OfflineMoneyEntry> custom({
+    Expression<String>? id,
+    Expression<String>? shopId,
+    Expression<String>? recordedBy,
+    Expression<String>? payload,
+    Expression<String>? syncStatus,
+    Expression<String>? lastError,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (shopId != null) 'shop_id': shopId,
+      if (recordedBy != null) 'recorded_by': recordedBy,
+      if (payload != null) 'payload': payload,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (lastError != null) 'last_error': lastError,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OfflineMoneyEntriesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? shopId,
+    Value<String>? recordedBy,
+    Value<String>? payload,
+    Value<String>? syncStatus,
+    Value<String?>? lastError,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return OfflineMoneyEntriesCompanion(
+      id: id ?? this.id,
+      shopId: shopId ?? this.shopId,
+      recordedBy: recordedBy ?? this.recordedBy,
+      payload: payload ?? this.payload,
+      syncStatus: syncStatus ?? this.syncStatus,
+      lastError: lastError ?? this.lastError,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (shopId.present) {
+      map['shop_id'] = Variable<String>(shopId.value);
+    }
+    if (recordedBy.present) {
+      map['recorded_by'] = Variable<String>(recordedBy.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineMoneyEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('shopId: $shopId, ')
+          ..write('recordedBy: $recordedBy, ')
+          ..write('payload: $payload, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('lastError: $lastError, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $LocalSettingsTable extends LocalSettings
     with TableInfo<$LocalSettingsTable, LocalSetting> {
   @override
@@ -2289,6 +2755,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $CachedProductsTable cachedProducts = $CachedProductsTable(this);
   late final $CachedStockTable cachedStock = $CachedStockTable(this);
   late final $OfflineSalesTable offlineSales = $OfflineSalesTable(this);
+  late final $OfflineMoneyEntriesTable offlineMoneyEntries =
+      $OfflineMoneyEntriesTable(this);
   late final $LocalSettingsTable localSettings = $LocalSettingsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -2300,6 +2768,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedProducts,
     cachedStock,
     offlineSales,
+    offlineMoneyEntries,
     localSettings,
   ];
 }
@@ -3460,6 +3929,275 @@ typedef $$OfflineSalesTableProcessedTableManager =
       OfflineSale,
       PrefetchHooks Function()
     >;
+typedef $$OfflineMoneyEntriesTableCreateCompanionBuilder =
+    OfflineMoneyEntriesCompanion Function({
+      required String id,
+      required String shopId,
+      required String recordedBy,
+      required String payload,
+      Value<String> syncStatus,
+      Value<String?> lastError,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$OfflineMoneyEntriesTableUpdateCompanionBuilder =
+    OfflineMoneyEntriesCompanion Function({
+      Value<String> id,
+      Value<String> shopId,
+      Value<String> recordedBy,
+      Value<String> payload,
+      Value<String> syncStatus,
+      Value<String?> lastError,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$OfflineMoneyEntriesTableFilterComposer
+    extends Composer<_$AppDatabase, $OfflineMoneyEntriesTable> {
+  $$OfflineMoneyEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get shopId => $composableBuilder(
+    column: $table.shopId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get recordedBy => $composableBuilder(
+    column: $table.recordedBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$OfflineMoneyEntriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $OfflineMoneyEntriesTable> {
+  $$OfflineMoneyEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get shopId => $composableBuilder(
+    column: $table.shopId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get recordedBy => $composableBuilder(
+    column: $table.recordedBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OfflineMoneyEntriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $OfflineMoneyEntriesTable> {
+  $$OfflineMoneyEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get shopId =>
+      $composableBuilder(column: $table.shopId, builder: (column) => column);
+
+  GeneratedColumn<String> get recordedBy => $composableBuilder(
+    column: $table.recordedBy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$OfflineMoneyEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $OfflineMoneyEntriesTable,
+          OfflineMoneyEntry,
+          $$OfflineMoneyEntriesTableFilterComposer,
+          $$OfflineMoneyEntriesTableOrderingComposer,
+          $$OfflineMoneyEntriesTableAnnotationComposer,
+          $$OfflineMoneyEntriesTableCreateCompanionBuilder,
+          $$OfflineMoneyEntriesTableUpdateCompanionBuilder,
+          (
+            OfflineMoneyEntry,
+            BaseReferences<
+              _$AppDatabase,
+              $OfflineMoneyEntriesTable,
+              OfflineMoneyEntry
+            >,
+          ),
+          OfflineMoneyEntry,
+          PrefetchHooks Function()
+        > {
+  $$OfflineMoneyEntriesTableTableManager(
+    _$AppDatabase db,
+    $OfflineMoneyEntriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OfflineMoneyEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$OfflineMoneyEntriesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$OfflineMoneyEntriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> shopId = const Value.absent(),
+                Value<String> recordedBy = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OfflineMoneyEntriesCompanion(
+                id: id,
+                shopId: shopId,
+                recordedBy: recordedBy,
+                payload: payload,
+                syncStatus: syncStatus,
+                lastError: lastError,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String shopId,
+                required String recordedBy,
+                required String payload,
+                Value<String> syncStatus = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => OfflineMoneyEntriesCompanion.insert(
+                id: id,
+                shopId: shopId,
+                recordedBy: recordedBy,
+                payload: payload,
+                syncStatus: syncStatus,
+                lastError: lastError,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$OfflineMoneyEntriesTable, OfflineMoneyEntry>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $OfflineMoneyEntriesTable,
+                    OfflineMoneyEntry
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OfflineMoneyEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $OfflineMoneyEntriesTable,
+      OfflineMoneyEntry,
+      $$OfflineMoneyEntriesTableFilterComposer,
+      $$OfflineMoneyEntriesTableOrderingComposer,
+      $$OfflineMoneyEntriesTableAnnotationComposer,
+      $$OfflineMoneyEntriesTableCreateCompanionBuilder,
+      $$OfflineMoneyEntriesTableUpdateCompanionBuilder,
+      (
+        OfflineMoneyEntry,
+        BaseReferences<
+          _$AppDatabase,
+          $OfflineMoneyEntriesTable,
+          OfflineMoneyEntry
+        >,
+      ),
+      OfflineMoneyEntry,
+      PrefetchHooks Function()
+    >;
 typedef $$LocalSettingsTableCreateCompanionBuilder =
     LocalSettingsCompanion Function({
       required String key,
@@ -3621,6 +4359,8 @@ class $AppDatabaseManager {
       $$CachedStockTableTableManager(_db, _db.cachedStock);
   $$OfflineSalesTableTableManager get offlineSales =>
       $$OfflineSalesTableTableManager(_db, _db.offlineSales);
+  $$OfflineMoneyEntriesTableTableManager get offlineMoneyEntries =>
+      $$OfflineMoneyEntriesTableTableManager(_db, _db.offlineMoneyEntries);
   $$LocalSettingsTableTableManager get localSettings =>
       $$LocalSettingsTableTableManager(_db, _db.localSettings);
 }

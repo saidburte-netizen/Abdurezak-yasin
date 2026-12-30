@@ -29,6 +29,45 @@ class ReceiptLine {
     unitPriceCents: (item.unitPrice * 100).round(),
     lineTotalCents: (item.lineTotal * 100).round(),
   );
+
+  factory ReceiptLine.fromSnapshot(Map<String, dynamic> map) {
+    return ReceiptLine(
+      name: (map['name'] as String?) ?? '',
+      categoryName: (map['category_name'] as String?) ?? '',
+      unit: (map['unit'] as String?) ?? '',
+      qtyMilli: _num(map['quantity']) == 0
+          ? 0
+          : (_num(map['quantity']) * 1000).round(),
+      unitPriceCents: (_num(map['unit_price']) * 100).round(),
+      lineTotalCents: (_num(map['line_total']) * 100).round(),
+    );
+  }
+
+  Map<String, dynamic> toCacheMap() => {
+    'name': name,
+    'category_name': categoryName,
+    'unit': unit,
+    'qty_milli': qtyMilli,
+    'unit_price_cents': unitPriceCents,
+    'line_total_cents': lineTotalCents,
+  };
+
+  factory ReceiptLine.fromCacheMap(Map<String, dynamic> map) {
+    return ReceiptLine(
+      name: (map['name'] as String?) ?? '',
+      categoryName: (map['category_name'] as String?) ?? '',
+      unit: (map['unit'] as String?) ?? '',
+      qtyMilli: _num(map['qty_milli']).round(),
+      unitPriceCents: _num(map['unit_price_cents']).round(),
+      lineTotalCents: _num(map['line_total_cents']).round(),
+    );
+  }
+
+  static num _num(Object? value) {
+    if (value is num) return value;
+    if (value is String) return num.tryParse(value) ?? 0;
+    return 0;
+  }
 }
 
 /// Everything needed to draw or print one receipt.
@@ -57,6 +96,7 @@ class ReceiptData {
     required this.isCash,
     required this.footer,
     required this.currency,
+    this.paymentPhotoPath,
     this.isCopy = false,
     this.isPending = false,
     this.isPreview = false,
@@ -87,6 +127,9 @@ class ReceiptData {
   final bool isCash;
   final String footer;
   final String currency;
+
+  /// Private storage path of the transfer photo, when there is one.
+  final String? paymentPhotoPath;
   final bool isCopy;
   final bool isPending;
 
@@ -95,26 +138,96 @@ class ReceiptData {
   final bool isVoided;
   final String? voidReason;
 
+  static num _num(Object? value) {
+    if (value is num) return value;
+    if (value is String) return num.tryParse(value) ?? 0;
+    return 0;
+  }
+
+  static DateTime _date(Object? value, DateTime fallback) {
+    if (value is DateTime) return value.toUtc();
+    if (value is String && value.isNotEmpty) {
+      final parsed = DateTime.tryParse(value);
+      if (parsed != null) return parsed.toUtc();
+    }
+    return fallback;
+  }
+
+  /// Builds the receipt of a saved sale. When the sale has a receipt
+  /// snapshot, the snapshot is used so later settings or price changes never
+  /// alter old receipts. Old sales without a snapshot are built from the
+  /// stored data as far as possible.
   factory ReceiptData.fromSale({
     required SaleWithItems sale,
-    required ShopSettings settings,
-    required Shop shop,
-    required String cashierName,
+    ShopSettings settings = ShopSettings.defaults,
+    Shop? shop,
+    String cashierName = '',
     bool isCopy = false,
   }) {
     final s = sale.sale;
+    final snapshot = s.receiptSnapshot;
+    if (snapshot != null && snapshot.isNotEmpty) {
+      final rawLines = snapshot['lines'];
+      final lines = <ReceiptLine>[];
+      if (rawLines is List) {
+        for (final raw in rawLines) {
+          if (raw is Map) {
+            lines.add(ReceiptLine.fromSnapshot(Map<String, dynamic>.from(raw)));
+          }
+        }
+      }
+      final method = PaymentMethod.fromDb(snapshot['payment_method']);
+      final totalCents = (_num(snapshot['total']) * 100).round();
+      final cashCents = (_num(snapshot['cash_received']) * 100).round();
+      final changeCents = (_num(snapshot['change_amount']) * 100).round();
+      return ReceiptData(
+        brandName: _text(snapshot['brand_name']) ?? 'Alfiya',
+        logoUrl: _text(snapshot['logo_url']),
+        address: _text(snapshot['address']),
+        phone: _text(snapshot['phone']),
+        tin: _text(snapshot['tin']),
+        shopName: _text(snapshot['shop_name']) ?? s.shopName ?? '',
+        shopAddress: _text(snapshot['shop_address']),
+        shopPhone: _text(snapshot['shop_phone']),
+        receiptNumber: _text(snapshot['receipt_number']) ?? s.receiptNumber,
+        dateTime: _date(snapshot['created_at'], s.createdAt),
+        cashierName:
+            _text(snapshot['cashier_name']) ?? s.cashierName ?? cashierName,
+        lines: lines,
+        subtotalCents: (_num(snapshot['subtotal']) * 100).round(),
+        discountCents: (_num(snapshot['discount_amount']) * 100).round(),
+        taxCents: (_num(snapshot['tax_amount']) * 100).round(),
+        totalCents: totalCents,
+        paymentLabel: method.label,
+        paymentReference: _text(snapshot['payment_reference']),
+        cashReceivedCents: cashCents,
+        changeCents: changeCents,
+        isCash: method.isCash,
+        footer: _text(snapshot['receipt_footer']) ?? '',
+        currency: _text(snapshot['currency']) ?? 'ETB',
+        paymentPhotoPath:
+            _text(snapshot['payment_photo_path']) ?? s.paymentPhotoPath,
+        isCopy: isCopy,
+        isVoided: s.isVoided,
+        voidReason: s.voidReason,
+      );
+    }
+
+    final shopName = shop?.name;
     return ReceiptData(
       brandName: settings.brandName,
       logoUrl: settings.logoUrl,
       address: settings.address,
       phone: settings.phone,
       tin: settings.tin,
-      shopName: shop.name,
-      shopAddress: shop.address,
-      shopPhone: shop.phone,
+      shopName: (shopName != null && shopName.isNotEmpty)
+          ? shopName
+          : (s.shopName ?? ''),
+      shopAddress: shop?.address,
+      shopPhone: shop?.phone,
       receiptNumber: s.receiptNumber,
       dateTime: s.createdAt,
-      cashierName: cashierName,
+      cashierName: cashierName.isNotEmpty ? cashierName : (s.cashierName ?? ''),
       lines: sale.items.map(ReceiptLine.fromSaleItem).toList(),
       subtotalCents: s.subtotalCents,
       discountCents: s.discountCents,
@@ -127,10 +240,16 @@ class ReceiptData {
       isCash: s.paymentMethod.isCash,
       footer: settings.receiptFooter,
       currency: settings.currency,
+      paymentPhotoPath: s.paymentPhotoPath,
       isCopy: isCopy,
       isVoided: s.isVoided,
       voidReason: s.voidReason,
     );
+  }
+
+  static String? _text(Object? value) {
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+    return null;
   }
 
   factory ReceiptData.fromPending({
@@ -164,6 +283,7 @@ class ReceiptData {
       isCash: sale.method.isCash,
       footer: settings.receiptFooter,
       currency: settings.currency,
+      paymentPhotoPath: sale.paymentPhotoPath,
       isCopy: isCopy,
       isPending: !isPreview,
       isPreview: isPreview,
@@ -194,6 +314,7 @@ class ReceiptData {
     isCash: isCash,
     footer: footer,
     currency: currency,
+    paymentPhotoPath: paymentPhotoPath,
     isCopy: true,
     isPending: isPending,
     isPreview: isPreview,

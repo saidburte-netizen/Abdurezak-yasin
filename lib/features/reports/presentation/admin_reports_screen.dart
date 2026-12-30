@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 
@@ -10,6 +11,7 @@ import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../../cashiers/data/cashier_repository.dart';
+import '../../money/presentation/money_entries_card.dart';
 import '../../shops/data/shop_repository.dart';
 import '../data/report_export.dart';
 import '../data/report_pdf_builder.dart';
@@ -128,6 +130,12 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
                   'Per cashier, per shop and overall. Daily, weekly, monthly '
                   'and yearly. Export as PDF or CSV.',
               actions: [
+                OutlinedButton.icon(
+                  key: const Key('report_money_button'),
+                  onPressed: () => context.go('/admin/money'),
+                  icon: const Icon(Icons.savings_outlined),
+                  label: const Text('Money'),
+                ),
                 OutlinedButton.icon(
                   key: const Key('report_export_csv'),
                   onPressed: _exporting || !report.hasValue
@@ -291,6 +299,36 @@ class _ReportView extends StatelessWidget {
         Icons.assignment_return_outlined,
         'report_voided',
       ),
+      _TileData(
+        'Extra income',
+        Formatters.money(s.incomeTotal),
+        Icons.south_west,
+        'report_income',
+      ),
+      _TileData(
+        'Expenses',
+        Formatters.money(s.expenseTotal),
+        Icons.north_east,
+        'report_expense',
+      ),
+      _TileData(
+        'Net result',
+        Formatters.money(s.netResult),
+        Icons.balance,
+        'report_net',
+      ),
+      _TileData(
+        'Cash income',
+        Formatters.money(s.cashIncome),
+        Icons.money_outlined,
+        'report_cash_income',
+      ),
+      _TileData(
+        'Cash expenses',
+        Formatters.money(s.cashExpense),
+        Icons.money_off_outlined,
+        'report_cash_expense',
+      ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -352,6 +390,8 @@ class _ReportView extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         _PriceTagCard(tags: report.byPriceTag),
+        const SizedBox(height: 16),
+        MoneyEntriesCard(entries: report.entries, showShop: true),
       ],
     );
   }

@@ -8,15 +8,10 @@ import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/state_views.dart';
-import '../../printing/data/printer_settings_repository.dart';
-import '../../printing/data/printing_service.dart';
-import '../../printing/domain/receipt_data.dart';
 import '../../sales/data/sales_repository.dart';
 import '../../sales/domain/sale.dart';
-import '../../settings/data/settings_repository.dart';
 import '../../cashiers/data/cashier_repository.dart';
 import '../../shops/data/shop_repository.dart';
-import '../../shops/domain/shop.dart';
 
 class AdminReceiptsScreen extends ConsumerStatefulWidget {
   const AdminReceiptsScreen({super.key});
@@ -254,89 +249,47 @@ class _AdminReceiptCard extends ConsumerWidget {
 
   final SaleWithItems sale;
 
-  Future<void> _reprint(BuildContext context, WidgetRef ref) async {
-    try {
-      final settings = await ref.read(printerSettingsProvider.future);
-      if (!context.mounted) return;
-      final shop = Shop(
-        id: sale.sale.shopId,
-        name: sale.sale.shopName ?? 'Shop',
-        address: null,
-        phone: null,
-        isActive: true,
-      );
-      final receiptSettings = await ref
-          .read(settingsRepositoryProvider)
-          .fetch();
-      if (!context.mounted) return;
-      final receipt = ReceiptData.fromSale(
-        sale: sale,
-        settings: receiptSettings,
-        shop: shop,
-        cashierName: '',
-      );
-      await ref
-          .read(printingServiceProvider)
-          .printReceipt(
-            context: context,
-            data: receipt.asCopy(),
-            settings: settings,
-          );
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Copy sent to the printer.')),
-        );
-      }
-    } on PrintFailure catch (failure) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(failure.message)));
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Could not print.')));
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = sale.sale;
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.receiptNumber,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  Text(
-                    '${Formatters.dateTime(s.createdAt)}  •  ${s.paymentMethod.label}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: AppColors.textMuted,
+      key: Key('admin_receipt_${s.id}'),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push('/admin/receipt/${s.id}'),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.receiptNumber,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                  ),
-                ],
+                    Text(
+                      '${Formatters.dateTime(s.createdAt)}  •  '
+                      '${s.paymentMethod.label}'
+                      '${(s.cashierName ?? '').isNotEmpty ? '  •  ${s.cashierName}' : ''}'
+                      '${(s.shopName ?? '').isNotEmpty ? '  •  ${s.shopName}' : ''}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Text(
-              Formatters.money(s.total, currency: 'ETB'),
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              tooltip: 'Reprint',
-              onPressed: () => _reprint(context, ref),
-              icon: const Icon(Icons.print),
-            ),
-          ],
+              Text(
+                Formatters.money(s.total, currency: 'ETB'),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right, color: AppColors.textMuted),
+            ],
+          ),
         ),
       ),
     );

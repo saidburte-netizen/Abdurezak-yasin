@@ -41,6 +41,7 @@ const List<_Destination> _barDestinations = [
 /// Desktop side navigation: every admin page.
 const List<_Destination> _railDestinations = [
   ..._barDestinations,
+  _Destination('Money', Icons.savings_outlined, Icons.savings, '/admin/money'),
   _Destination(
     'Reports',
     Icons.bar_chart_outlined,
@@ -109,6 +110,12 @@ class AdminShell extends ConsumerWidget {
       context,
       title: 'More',
       items: [
+        MoreItem(
+          label: 'Money',
+          subtitle: 'Expenses, extra income, void and totals',
+          icon: Icons.savings_outlined,
+          onTap: () => context.go('/admin/money'),
+        ),
         MoreItem(
           label: 'Reports',
           subtitle: 'Per cashier, shop and period. CSV and PDF export',

@@ -1,4 +1,5 @@
 import '../../../core/validation/validators.dart';
+import '../../money/domain/money_entry.dart';
 import 'admin_report.dart';
 
 /// A price tag that is at or below its low stock level in one shop.
@@ -94,6 +95,13 @@ class DashboardSnapshot {
     required this.perCashier,
     required this.trend,
     required this.recentReceipts,
+    this.incomeTotal = 0,
+    this.expenseTotal = 0,
+    this.netResult = 0,
+    this.cashIncome = 0,
+    this.cashExpense = 0,
+    this.expectedCash = 0,
+    this.moneyEntries = const [],
   });
 
   final DateTime businessDate;
@@ -105,6 +113,17 @@ class DashboardSnapshot {
   final List<ReportGroup> perCashier;
   final List<ReportGroup> trend;
   final List<DashboardReceipt> recentReceipts;
+  final num incomeTotal;
+  final num expenseTotal;
+
+  /// Sales total + extra income - expenses for today.
+  final num netResult;
+  final num cashIncome;
+  final num cashExpense;
+
+  /// Cash in the drawer: cash sales + cash income - cash expenses.
+  final num expectedCash;
+  final List<MoneyEntry> moneyEntries;
 
   static DateTime parseDate(Object? value) {
     if (value is DateTime) return value;
@@ -125,9 +144,15 @@ class DashboardSnapshot {
         : const [];
     final rawLow = map['low_stock_items'];
     final rawRecent = map['recent_receipts'];
+    final rawEntries = map['money_entries'];
+    final totals = ReportTotals.fromMap(map);
+    final incomeTotal = Validators.parseNumeric(map['income_total']);
+    final expenseTotal = Validators.parseNumeric(map['expense_total']);
+    final cashIncome = Validators.parseNumeric(map['cash_income']);
+    final cashExpense = Validators.parseNumeric(map['cash_expense']);
     return DashboardSnapshot(
       businessDate: parseDate(map['business_date']),
-      today: ReportTotals.fromMap(map),
+      today: totals,
       monthTotal: Validators.parseNumeric(map['month_total']),
       stockRemaining: Validators.parseNumeric(map['stock_remaining']),
       lowStockCount: Validators.parseNumeric(map['low_stock_count']).toInt(),
@@ -145,6 +170,22 @@ class DashboardSnapshot {
                 .map(
                   (e) => DashboardReceipt.fromMap(Map<String, dynamic>.from(e)),
                 )
+                .toList()
+          : const [],
+      incomeTotal: incomeTotal,
+      expenseTotal: expenseTotal,
+      netResult: map['net_result'] == null
+          ? totals.total + incomeTotal - expenseTotal
+          : Validators.parseNumeric(map['net_result']),
+      cashIncome: cashIncome,
+      cashExpense: cashExpense,
+      expectedCash: map['expected_cash'] == null
+          ? totals.cashTotal + cashIncome - cashExpense
+          : Validators.parseNumeric(map['expected_cash']),
+      moneyEntries: rawEntries is List
+          ? rawEntries
+                .whereType<Map>()
+                .map((e) => MoneyEntry.fromMap(Map<String, dynamic>.from(e)))
                 .toList()
           : const [],
     );

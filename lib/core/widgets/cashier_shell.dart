@@ -71,6 +71,12 @@ class CashierShell extends ConsumerWidget {
       title: 'More',
       items: [
         MoreItem(
+          label: 'Money',
+          subtitle: 'Add expense or extra income and see your entries',
+          icon: Icons.savings_outlined,
+          onTap: () => context.go('/cashier/money'),
+        ),
+        MoreItem(
           label: 'Daily stock',
           subtitle: 'Received, sold, remaining and who filled stock',
           icon: Icons.inventory_2_outlined,
@@ -193,6 +199,11 @@ class CashierShell extends ConsumerWidget {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          IconButton(
+                            tooltip: 'Money',
+                            onPressed: () => context.go('/cashier/money'),
+                            icon: const Icon(Icons.savings_outlined),
+                          ),
                           IconButton(
                             tooltip: 'Daily stock',
                             onPressed: () => context.go('/cashier/stock/daily'),

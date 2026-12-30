@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/app_failure.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../money/data/money_repository.dart';
+import '../../money/data/offline_money_store.dart';
 import '../../voids/data/void_repository.dart';
 import '../domain/pending_sale.dart';
 import 'offline_sales_store.dart';
@@ -175,6 +177,37 @@ class SyncController extends Notifier<SyncState> {
         ref.invalidate(ownSalesProvider);
         ref.invalidate(voidRequestsProvider);
         ref.invalidate(syncConflictsProvider);
+      }
+
+      // Offline money entries (expenses and extra income). The server is
+      // idempotent by entry id, so a retry never duplicates.
+      final moneyStore = ref.read(offlineMoneyStoreProvider);
+      final moneyRepo = ref.read(moneyRepositoryProvider);
+      final moneyRows = await moneyStore.listAll();
+      var moneySynced = false;
+      for (final row in moneyRows) {
+        if (row.needsReview) continue;
+        final payload = await moneyStore.payloadFor(row.entry.id);
+        if (payload == null) continue;
+        final screenshot = Map<String, dynamic>.from(payload)
+          ..remove('recorded_by_name')
+          ..remove('shop_name');
+        try {
+          await moneyRepo.recordEntry(screenshot);
+          await moneyStore.remove(row.entry.id);
+          moneySynced = true;
+        } catch (error) {
+          final failure = mapError(error);
+          if (failure.isNetwork) {
+            firstError ??= failure.message;
+            break;
+          }
+          await moneyStore.markFailed(row.entry.id, failure.message);
+          firstError ??= failure.message;
+        }
+      }
+      if (moneySynced) {
+        ref.invalidate(moneyEntriesProvider);
       }
     } finally {
       final rows = await store.listAll();

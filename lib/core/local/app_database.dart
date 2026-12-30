@@ -70,6 +70,21 @@ class OfflineSales extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Money entries (expenses and extra income) made while offline. Each one
+/// waits here as `pending` until the sync worker sends it to Postgres.
+class OfflineMoneyEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get shopId => text()();
+  TextColumn get recordedBy => text()();
+  TextColumn get payload => text()();
+  TextColumn get syncStatus => text().withDefault(const Constant('pending'))();
+  TextColumn get lastError => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Small key/value store for local device settings: printer setup, cached
 /// receipt settings and cached recent receipts.
 class LocalSettings extends Table {
@@ -87,6 +102,7 @@ class LocalSettings extends Table {
     CachedProducts,
     CachedStock,
     OfflineSales,
+    OfflineMoneyEntries,
     LocalSettings,
   ],
 )
@@ -101,7 +117,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -109,6 +125,9 @@ class AppDatabase extends _$AppDatabase {
     onUpgrade: (m, from, to) async {
       if (from < 2) {
         await m.createTable(localSettings);
+      }
+      if (from < 3) {
+        await m.createTable(offlineMoneyEntries);
       }
     },
   );

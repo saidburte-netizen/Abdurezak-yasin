@@ -9,6 +9,7 @@ import '../../features/cashiers/presentation/cashier_detail_screen.dart';
 import '../../features/cashiers/presentation/cashier_form_screen.dart';
 import '../../features/cashiers/presentation/cashiers_screen.dart';
 import '../../features/categories/presentation/categories_screen.dart';
+import '../../features/money/presentation/money_screen.dart';
 import '../../features/printing/presentation/printer_setup_screen.dart';
 import '../../features/receipts/presentation/admin_receipts_screen.dart';
 import '../../features/receipts/presentation/receipt_detail_screen.dart';
@@ -86,6 +87,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/cashier/report',
         builder: (_, _) => const DayReportScreen(),
       ),
+      GoRoute(path: '/cashier/money', builder: (_, _) => const MoneyScreen()),
       GoRoute(
         path: '/cashier/printer',
         builder: (_, _) => const PrinterSetupScreen(),
@@ -130,6 +132,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/admin/receipts',
         builder: (_, _) => const AdminReceiptsScreen(),
+      ),
+      GoRoute(
+        path: '/admin/receipt/:id',
+        builder: (_, state) => ReceiptDetailScreen(
+          saleId: state.pathParameters['id']!,
+          adminMode: true,
+        ),
+      ),
+      GoRoute(
+        path: '/admin/money',
+        builder: (_, _) => const MoneyScreen(adminMode: true),
       ),
       GoRoute(
         path: '/admin/reports',

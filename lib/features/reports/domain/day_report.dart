@@ -1,4 +1,5 @@
 import '../../../core/validation/validators.dart';
+import '../../money/domain/money_entry.dart';
 
 /// One price tag line in the cashier day report.
 class DayReportItem {
@@ -58,6 +59,13 @@ class DayReport {
     required this.bankTotal,
     required this.telebirrTotal,
     required this.transferTotal,
+    this.incomeTotal = 0,
+    this.expenseTotal = 0,
+    this.netResult = 0,
+    this.cashIncome = 0,
+    this.cashExpense = 0,
+    this.entries = const [],
+    this.expectedCashOverride,
     required this.itemsSold,
     required this.items,
     required this.countedCash,
@@ -82,6 +90,20 @@ class DayReport {
   final num bankTotal;
   final num telebirrTotal;
   final num transferTotal;
+  final num incomeTotal;
+  final num expenseTotal;
+
+  /// Sales total + extra income - expenses.
+  final num netResult;
+  final num cashIncome;
+  final num cashExpense;
+
+  /// Cash in the drawer: cash sales + cash income - cash expenses.
+  /// Bank and Telebirr entries do not change it.
+  final num? expectedCashOverride;
+  num get expectedCash =>
+      expectedCashOverride ?? (cashTotal + cashIncome - cashExpense);
+  final List<MoneyEntry> entries;
   final num itemsSold;
   final List<DayReportItem> items;
   final num countedCash;
@@ -91,11 +113,21 @@ class DayReport {
 
   bool get isClosed => closedAt != null;
 
-  /// Expected cash in the drawer: cash from completed sales.
-  num get expectedCash => cashTotal;
-
   factory DayReport.fromMap(Map<String, dynamic> map) {
     final rawItems = map['items'];
+    final rawEntries = map['entries'];
+    final cashTotal = Validators.parseNumeric(map['cash_total']);
+    final cashIncome = Validators.parseNumeric(map['cash_income']);
+    final cashExpense = Validators.parseNumeric(map['cash_expense']);
+    final incomeTotal = Validators.parseNumeric(map['income_total']);
+    final expenseTotal = Validators.parseNumeric(map['expense_total']);
+    final total = Validators.parseNumeric(map['total']);
+    final expected = map['expected_cash'] == null
+        ? cashTotal + cashIncome - cashExpense
+        : Validators.parseNumeric(map['expected_cash']);
+    final netResult = map['net_result'] == null
+        ? total + incomeTotal - expenseTotal
+        : Validators.parseNumeric(map['net_result']);
     return DayReport(
       shopId: map['shop_id'] as String,
       shopName: (map['shop_name'] as String?) ?? '',
@@ -108,11 +140,23 @@ class DayReport {
       subtotal: Validators.parseNumeric(map['subtotal']),
       discount: Validators.parseNumeric(map['discount']),
       tax: Validators.parseNumeric(map['tax']),
-      total: Validators.parseNumeric(map['total']),
-      cashTotal: Validators.parseNumeric(map['cash_total']),
+      total: total,
+      cashTotal: cashTotal,
       bankTotal: Validators.parseNumeric(map['bank_total']),
       telebirrTotal: Validators.parseNumeric(map['telebirr_total']),
       transferTotal: Validators.parseNumeric(map['transfer_total']),
+      incomeTotal: incomeTotal,
+      expenseTotal: expenseTotal,
+      netResult: netResult,
+      cashIncome: cashIncome,
+      cashExpense: cashExpense,
+      expectedCashOverride: expected,
+      entries: rawEntries is List
+          ? rawEntries
+                .whereType<Map>()
+                .map((e) => MoneyEntry.fromMap(Map<String, dynamic>.from(e)))
+                .toList()
+          : const [],
       itemsSold: Validators.parseNumeric(map['items_sold']),
       items: rawItems is List
           ? rawItems

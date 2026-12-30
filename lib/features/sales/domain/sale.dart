@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../../core/validation/validators.dart';
 
 enum PaymentMethod {
@@ -43,6 +45,7 @@ class Sale {
     required this.voidReason,
     required this.cashierName,
     required this.shopName,
+    this.receiptSnapshot,
   });
 
   final String id;
@@ -70,6 +73,10 @@ class Sale {
   final String? cashierName;
   final String? shopName;
 
+  /// Everything printed on the receipt at the time of sale. Null for old
+  /// sales until the server backfill runs.
+  final Map<String, dynamic>? receiptSnapshot;
+
   int get subtotalCents => (subtotal * 100).round();
   int get discountCents => (discountAmount * 100).round();
   int get taxCents => (taxAmount * 100).round();
@@ -77,9 +84,20 @@ class Sale {
   int get cashReceivedCents => (cashReceived * 100).round();
   int get changeCents => (changeAmount * 100).round();
 
+  static Map<String, dynamic>? _parseSnapshot(Object? raw) {
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    return null;
+  }
+
   factory Sale.fromMap(Map<String, dynamic> map) {
-    final cashier = map['profiles'];
-    final shop = map['shops'];
+    final cashier = map['cashier'] ?? map['profiles'];
+    final shop = map['shop'] ?? map['shops'];
     return Sale(
       id: map['id'] as String,
       receiptNumber: (map['receipt_number'] as String?) ?? '',
@@ -103,6 +121,7 @@ class Sale {
       voidReason: map['void_reason'] as String?,
       cashierName: cashier is Map ? cashier['full_name'] as String? : null,
       shopName: shop is Map ? shop['name'] as String? : null,
+      receiptSnapshot: _parseSnapshot(map['receipt_snapshot']),
     );
   }
 
@@ -128,6 +147,7 @@ class Sale {
     'void_reason': voidReason,
     if (cashierName != null) 'profiles': {'full_name': cashierName},
     if (shopName != null) 'shops': {'name': shopName},
+    if (receiptSnapshot != null) 'receipt_snapshot': receiptSnapshot,
   };
 }
 

@@ -698,6 +698,159 @@ await asUser(CASH1, async () => {
     /Only an admin/i, 'cashier cannot read the admin dashboard');
 });
 
+// Phase 4: receipt snapshot, money entries, cash calculation and RLS ------
+const SALE_SNAP = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee10';
+const ME_INCOME_CASH = '99999999-9999-4999-8999-999999999901';
+const ME_EXPENSE_CASH = '99999999-9999-4999-8999-999999999902';
+const ME_INCOME_BANK = '99999999-9999-4999-8999-999999999903';
+const ME_EXPENSE_TB = '99999999-9999-4999-8999-999999999904';
+const ME_CASH2 = '99999999-9999-4999-8999-999999999905';
+const moneyArgs = (id, extra = {}) => JSON.stringify({
+  id, shop_id: SHOP1, entry_type: 'expense', amount: '25.00',
+  reason: 'Ice', paid_by: 'cash', ...extra,
+});
+
+await asUser(ADMIN, async () => {
+  await db.exec(`update public.settings set brand_name='Alfiya Test', receipt_footer='Old footer', tax_enabled=true, tax_rate=5 where id=1`);
+});
+let snapSale;
+await asUser(CASH1, async () => {
+  snapSale = await rpc(`public.create_sale('${saleArgs(SALE_SNAP, { cash_received: '50.00', items: [line(PROD1, 1)] })}'::jsonb)`);
+  const snap = snapSale.sale.receipt_snapshot;
+  ok(snap && snap.brand_name === 'Alfiya Test' && snap.cashier_name === 'Sara' &&
+     snap.shop_name === 'Main shop' && snap.shop_address === 'Merkato' &&
+     snap.shop_phone === '0911000000' && snap.receipt_footer === 'Old footer' &&
+     Number(snap.total) === Number(snapSale.sale.total) && snap.lines.length === 1 &&
+     Number(snap.lines[0].quantity) === 1,
+    'sale saves a complete receipt snapshot with brand, shop, cashier and lines');
+});
+await asUser(ADMIN, async () => {
+  await db.exec(`update public.settings set brand_name='Changed Brand', receipt_footer='New footer', address='New address', phone='000', tin='999', tax_enabled=false, tax_rate=0 where id=1`);
+  await db.exec(`update public.shops set name='Renamed shop', address='New place', phone='111' where id='${SHOP1}'`);
+  await db.exec(`update public.products set price = 99.00 where id='${PROD1}'`);
+  const row = (await db.query(`select receipt_snapshot from public.sales where id='${SALE_SNAP}'`)).rows[0];
+  const snap = asJson(row.receipt_snapshot);
+  ok(snap.brand_name === 'Alfiya Test' && snap.receipt_footer === 'Old footer' &&
+     snap.shop_name === 'Main shop' && snap.shop_address === 'Merkato' &&
+     snap.shop_phone === '0911000000' && snap.tin === null,
+    'old receipt snapshot is unchanged after settings, shop and price changes');
+  const itemPrice = Number((await db.query(`select unit_price from public.sale_items where sale_id='${SALE_SNAP}'`)).rows[0].unit_price);
+  ok(itemPrice === Number(snap.lines[0].unit_price),
+    'sale item price stays the same as the snapshot after a price change');
+  // Restore the shop name and product price for the remaining checks.
+  await db.exec(`update public.shops set name='Main shop', address='Merkato', phone='0911000000' where id='${SHOP1}'`);
+  await db.exec(`update public.products set price = 20.00 where id='${PROD1}'`);
+  await db.exec(`update public.settings set brand_name='Alfiya', receipt_footer='Thank you for shopping with us!', address=null, phone=null, tin=null where id=1`);
+});
+
+const saleCashTotal = async (cashier) => Number((await db.query(
+  `select coalesce(sum(total),0) as t from public.sales where shop_id='${SHOP1}' and cashier_id='${cashier}' and business_date='${ADDIS_TODAY}' and status='completed' and payment_method='cash'`)).rows[0].t);
+
+await asUser(CASH1, async () => {
+  const inc = await rpc(`public.record_money_entry('${moneyArgs(ME_INCOME_CASH, { entry_type: 'income', amount: '80.00', reason: 'Cake order deposit', paid_by: 'cash' })}'::jsonb)`);
+  ok(inc.entry_type === 'income' && inc.status === 'active' && inc.recorded_by === CASH1 &&
+     inc.shop_id === SHOP1 && inc.business_date === ADDIS_TODAY,
+    'cashier records an extra income entry with server date and owner');
+  const again = await rpc(`public.record_money_entry('${moneyArgs(ME_INCOME_CASH, { entry_type: 'income', amount: '80.00', reason: 'Cake order deposit', paid_by: 'cash' })}'::jsonb)`);
+  ok(again.id === ME_INCOME_CASH && again.already_exists === true,
+    'a retry with the same entry id does not duplicate');
+  ok((await db.query(`select count(*)::int n from public.money_entries where id='${ME_INCOME_CASH}'`)).rows[0].n === 1,
+    'one row only after a retry');
+  const clamped = await rpc(`public.record_money_entry('${moneyArgs(ME_EXPENSE_CASH, { amount: '30.00', reason: 'Gas', paid_by: 'cash', recorded_at: '2020-01-01T10:00:00Z' })}'::jsonb)`);
+  ok(clamped.business_date === ADDIS_TODAY,
+    'an old offline time is clamped and the business date follows Addis Ababa');
+  await rpc(`public.record_money_entry('${moneyArgs(ME_INCOME_BANK, { entry_type: 'income', amount: '200.00', reason: 'Bank transfer extra', paid_by: 'bank' })}'::jsonb)`);
+  await rpc(`public.record_money_entry('${moneyArgs(ME_EXPENSE_TB, { amount: '40.00', reason: 'Telebirr fee', paid_by: 'telebirr' })}'::jsonb)`);
+  await expectError(`select public.record_money_entry('${moneyArgs('99999999-9999-4999-8999-999999999909', { amount: '0', reason: 'Zero' })}'::jsonb)`,
+    /more than zero/i, 'money amount must be more than zero');
+  await expectError(`select public.record_money_entry('${moneyArgs('99999999-9999-4999-8999-999999999908', { reason: '  ' })}'::jsonb)`,
+    /reason/i, 'money entry needs a reason');
+  await expectError(`select public.record_money_entry('${moneyArgs('99999999-9999-4999-8999-999999999907', { paid_by: 'cheque' })}'::jsonb)`,
+    /Cash, Bank or Telebirr/i, 'paid by must be cash, bank or telebirr');
+  await expectError(`select public.record_money_entry('${moneyArgs('99999999-9999-4999-8999-999999999906', { shop_id: SHOP2 })}'::jsonb)`,
+    /own shop/i, 'cashier cannot record money for another shop');
+  ok((await db.query(`select id from public.money_entries`)).rows.length === 4,
+    'cashier reads only own money entries');
+  await expectError(`insert into public.money_entries (id, shop_id, recorded_by, entry_type, amount, reason, paid_by, business_date) values (gen_random_uuid(), '${SHOP1}', '${CASH1}', 'income', 5, 'direct', 'cash', current_date)`,
+    /row-level security|permission/i, 'cashier cannot insert money entries directly');
+  await expectError(`update public.money_entries set amount = 1 where id='${ME_INCOME_CASH}'`,
+    /permission denied|row-level security/i, 'cashier cannot update a money entry');
+  await expectError(`delete from public.money_entries where id='${ME_INCOME_CASH}'`,
+    /permission denied|row-level security/i, 'cashier cannot delete a money entry');
+  await expectError(`select public.void_money_entry('${ME_INCOME_CASH}', 'not allowed')`,
+    /Only an admin/i, 'cashier cannot void a money entry');
+});
+await asUser(CASH2, async () => {
+  ok((await db.query(`select id from public.money_entries`)).rows.length === 0,
+    'another cashier cannot read money entries');
+  const own = await rpc(`public.record_money_entry('${moneyArgs(ME_CASH2, { shop_id: SHOP2, entry_type: 'income', amount: '10.00', reason: 'Other shop income', paid_by: 'cash' })}'::jsonb)`);
+  ok(own.shop_id === SHOP2 && own.recorded_by === CASH2,
+    'second cashier records an entry for own shop');
+});
+
+await asUser(ADMIN, async () => {
+  ok((await db.query(`select id from public.money_entries`)).rows.length === 5,
+    'admin reads all money entries');
+  const cashSales = await saleCashTotal(CASH1);
+  const rep = await rpc(`public.day_report('${SHOP1}', '${ADDIS_TODAY}', '${CASH1}')`);
+  ok(Number(rep.income_total) === 280 && Number(rep.expense_total) === 70,
+    'day report adds extra income and expenses');
+  ok(Number(rep.net_result) === Number(rep.total) + 280 - 70,
+    'day report net result = sales + extra income - expenses');
+  ok(Number(rep.expected_cash) === cashSales + 80 - 30,
+    'expected cash = cash sales + cash income - cash expenses; bank and telebirr do not change it');
+  ok(rep.entries.length === 4 && rep.entries.every((e) => e.recorded_by_name === 'Sara' && e.reason && e.recorded_at && Number(e.amount) > 0),
+    'day report lists every entry with time, reason, amount and who recorded it');
+  const closing = await rpc(`public.save_day_report('${SHOP1}', '${ADDIS_TODAY}', 100.00, 'with money', '${CASH1}')`);
+  ok(Number(closing.expected_cash) === cashSales + 80 - 30,
+    'save_day_report uses cash sales + cash income - cash expenses');
+  const ar = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(ar.summary.income_total) === 290 && Number(ar.summary.expense_total) === 70,
+    'admin report totals extra income and expenses');
+  ok(Number(ar.summary.net_result) === Number(ar.summary.total) + 290 - 70,
+    'admin report shows the net result');
+  ok(ar.entries.length === 5 && ar.entries.some((e) => e.reason === 'Other shop income' && e.shop_name === 'Branch 2'),
+    'admin report lists all entries with shop and recorder');
+  const arShop2 = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}', '${SHOP2}')`);
+  ok(arShop2.entries.length === 1 && Number(arShop2.summary.income_total) === 10,
+    'admin report filters money entries by shop');
+  const arCash1 = await rpc(`public.admin_report('${ADDIS_TODAY}', '${ADDIS_TODAY}', null, '${CASH1}')`);
+  ok(arCash1.entries.length === 4 && Number(arCash1.summary.income_total) === 280,
+    'admin report filters money entries by cashier');
+  const dash = await rpc(`public.dashboard_snapshot(null)`);
+  ok(Number(dash.income_total) === 290 && Number(dash.expense_total) === 70,
+    'dashboard shows today extra income and expenses');
+  ok(Number(dash.net_result) === Number(dash.total) + 290 - 70,
+    'dashboard net result = sales + extra income - expenses');
+  ok(Number(dash.expected_cash) === Number(dash.cash_total) + 90 - 30,
+    'dashboard expected cash uses cash income and cash expenses only');
+  ok(dash.money_entries.length === 5,
+    'dashboard lists today money entries');
+  const dash2 = await rpc(`public.dashboard_snapshot('${SHOP2}')`);
+  ok(Number(dash2.income_total) === 10 && Number(dash2.expense_total) === 0 && dash2.money_entries.length === 1,
+    'dashboard shop filter limits money entries and totals to that shop');
+
+  await expectError(`select public.void_money_entry('${ME_EXPENSE_TB}', 'x')`,
+    /3 to 300/i, 'void needs a clear reason');
+  const voided = await rpc(`public.void_money_entry('${ME_EXPENSE_TB}', 'Entered by mistake')`);
+  ok(voided.status === 'voided' && voided.void_reason === 'Entered by mistake' &&
+     voided.voided_by === ADMIN && voided.voided_at !== null,
+    'admin voids a wrong entry with a reason');
+  await expectError(`select public.void_money_entry('${ME_EXPENSE_TB}', 'Again')`,
+    /already voided/i, 'a voided entry cannot be voided again');
+  const after = await rpc(`public.day_report('${SHOP1}', '${ADDIS_TODAY}', '${CASH1}')`);
+  ok(Number(after.expense_total) === 30,
+    'voided entry no longer counts in totals');
+  ok(after.entries.length === 4 && after.entries.some((e) => e.id === ME_EXPENSE_TB && e.status === 'voided' && e.void_reason === 'Entered by mistake'),
+    'voided entry stays visible in the list marked voided');
+});
+
+// The guard trigger blocks edits and deletes from any role without the flag.
+await expectError(`update public.money_entries set amount = 999 where id='${ME_INCOME_CASH}'`,
+  /void a wrong entry|cannot be changed/i, 'money entries cannot be edited');
+await expectError(`delete from public.money_entries where id='${ME_INCOME_CASH}'`,
+  /cannot be deleted/i, 'money entries cannot be deleted');
+
 // New tables keep RLS on.
 ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,
   'RLS is on for the Phase 2 tables too');
