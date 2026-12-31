@@ -56,7 +56,7 @@ class CashierRepository {
   final SupabaseClient _client;
 
   static const String _select =
-      'id, email, full_name, role, shop_id, can_discount, can_reprint, can_fill_stock, is_active, shops(name)';
+      'id, email, full_name, role, shop_id, can_discount, can_reprint, can_fill_stock, is_active, shops!profiles_shop_id_fkey(name)';
 
   Future<List<AppProfile>> listCashiers() async {
     try {

@@ -33,7 +33,7 @@ class AuthRepository {
     try {
       final data = await _client
           .from('profiles')
-          .select('*, shops(name)')
+          .select('*, shops!profiles_shop_id_fkey(name)')
           .eq('id', userId)
           .maybeSingle();
       if (data == null) return null;

@@ -118,6 +118,14 @@ void main() {
       expect(mapError(Exception('Failed to fetch')).isNetwork, isTrue);
     });
 
+    test('maps an ambiguous table link to a clear server message', () {
+      final failure = mapError(
+        const PostgrestException(message: 'ambiguous', code: 'PGRST201'),
+      );
+      expect(failure.kind, FailureKind.server);
+      expect(failure.message, contains('database is not up to date'));
+    });
+
     test('maps unknown errors to a safe message', () {
       final failure = mapError(StateError('secret internal detail'));
       expect(failure.kind, FailureKind.unknown);

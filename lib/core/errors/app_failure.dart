@@ -161,6 +161,8 @@ AppFailure mapError(Object error, [StackTrace? stackTrace]) {
               : error.message.trim(),
           cause: error,
         );
+      case 'PGRST200':
+      case 'PGRST201':
       case 'PGRST202':
         return ServerFailure(
           message:
