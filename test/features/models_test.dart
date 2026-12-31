@@ -63,6 +63,32 @@ void main() {
       expect(profile.shopId, isNull);
     });
 
+    test('toMap round trips through fromMap for the offline cache', () {
+      final profile = AppProfile.fromMap({
+        'id': 'u2',
+        'email': 'sara@alfiya.et',
+        'full_name': 'Sara Bekele',
+        'role': 'cashier',
+        'shop_id': 's1',
+        'shops': {'name': 'Main shop'},
+        'can_discount': true,
+        'can_reprint': true,
+        'can_fill_stock': false,
+        'is_active': true,
+      });
+      final copy = AppProfile.fromMap(profile.toMap());
+      expect(copy.id, 'u2');
+      expect(copy.email, 'sara@alfiya.et');
+      expect(copy.fullName, 'Sara Bekele');
+      expect(copy.role, UserRole.cashier);
+      expect(copy.shopId, 's1');
+      expect(copy.shopName, 'Main shop');
+      expect(copy.canDiscount, isTrue);
+      expect(copy.canReprint, isTrue);
+      expect(copy.canFillStock, isFalse);
+      expect(copy.isActive, isTrue);
+    });
+
     test('copyWith keeps the id and changes only given fields', () {
       final profile = AppProfile.fromMap({
         'id': 'u2',

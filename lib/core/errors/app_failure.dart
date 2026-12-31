@@ -114,6 +114,9 @@ AppFailure mapError(Object error, [StackTrace? stackTrace]) {
     if (error is AuthRetryableFetchException) {
       return NetworkFailure(cause: error);
     }
+    if (error is AuthSessionMissingException) {
+      return const AuthFailure('Your session has ended. Sign in again.');
+    }
     return AuthFailure(
       'Sign in failed. Check your details and try again.',
       cause: error,
@@ -147,6 +150,7 @@ AppFailure mapError(Object error, [StackTrace? stackTrace]) {
           cause: error,
         );
       case 'PGRST301':
+      case 'PGRST302':
       case 'PGRST303':
         return const AuthFailure('Your session has expired. Sign in again.');
       case 'P0001':

@@ -1,8 +1,10 @@
 import 'package:alfiya/core/config/app_config.dart';
+import 'package:alfiya/core/errors/app_failure.dart';
 import 'package:alfiya/core/local/app_database.dart';
 import 'package:alfiya/core/theme/app_theme.dart';
 import 'package:alfiya/features/auth/domain/app_profile.dart';
 import 'package:alfiya/features/auth/presentation/auth_controller.dart';
+import 'package:alfiya/features/auth/presentation/connection_error_screen.dart';
 import 'package:alfiya/features/auth/presentation/login_screen.dart';
 import 'package:alfiya/features/printing/data/printer_settings_repository.dart';
 import 'package:alfiya/features/printing/domain/printer_settings.dart';
@@ -17,6 +19,17 @@ import 'package:material_ui/material_ui.dart';
 class _SignedOutAuth extends AuthController {
   @override
   AppAuthState build() => const AuthSignedOut();
+}
+
+class _OfflineAuth extends AuthController {
+  @override
+  AppAuthState build() => const AuthUnavailable(NetworkFailure());
+
+  @override
+  Future<void> retry() async {}
+
+  @override
+  Future<void> signOut() async {}
 }
 
 class _StaticPrinterSettings extends PrinterSettingsController {
@@ -55,7 +68,25 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(AppConfig.versionLabel), findsOneWidget);
-    expect(find.text('Version 1.0.0 (build 1)'), findsOneWidget);
+    expect(find.text('Version 1.0.1 (build 2)'), findsOneWidget);
+  });
+
+  testWidgets('connection error screen shows the real problem and retry', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authControllerProvider.overrideWith(_OfflineAuth.new)],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const ConnectionErrorScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No internet connection'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Sign out'), findsOneWidget);
   });
 
   testWidgets(

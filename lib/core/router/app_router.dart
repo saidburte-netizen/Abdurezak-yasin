@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/admin_home/presentation/admin_home_screen.dart';
 import '../../features/auth/presentation/auth_controller.dart';
+import '../../features/auth/presentation/connection_error_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/cashiers/presentation/cashier_detail_screen.dart';
 import '../../features/cashiers/presentation/cashier_form_screen.dart';
@@ -49,6 +50,9 @@ final routerProvider = Provider<GoRouter>((ref) {
     if (auth is AuthSignedOut) {
       return location == '/login' ? null : '/login';
     }
+    if (auth is AuthUnavailable) {
+      return location == '/offline' ? null : '/offline';
+    }
     if (auth is AuthSignedIn) {
       final isAdmin = auth.profile.isAdmin;
       final onStart =
@@ -68,6 +72,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+      GoRoute(
+        path: '/offline',
+        builder: (_, _) => const ConnectionErrorScreen(),
+      ),
       GoRoute(path: '/cashier', builder: (_, _) => const SaleScreen()),
       GoRoute(
         path: '/cashier/stock',

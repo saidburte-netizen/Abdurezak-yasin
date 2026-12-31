@@ -37,6 +37,20 @@ void main() {
       expect(failure.message.toLowerCase(), contains('disabled'));
     });
 
+    test('maps a missing session to a sign in again message', () {
+      final failure = mapError(AuthSessionMissingException());
+      expect(failure.kind, FailureKind.auth);
+      expect(failure.message, contains('session'));
+    });
+
+    test('maps an expired access token to sign in again', () {
+      final failure = mapError(
+        const PostgrestException(message: 'JWT expired', code: 'PGRST302'),
+      );
+      expect(failure.kind, FailureKind.auth);
+      expect(failure.message, 'Your session has expired. Sign in again.');
+    });
+
     test('maps RLS permission errors to a permission failure', () {
       final failure = mapError(
         const PostgrestException(message: 'permission denied', code: '42501'),

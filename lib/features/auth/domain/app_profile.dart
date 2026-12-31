@@ -55,6 +55,21 @@ class AppProfile {
     );
   }
 
+  /// The same shape as a joined row from the `profiles` table, so the
+  /// profile can be saved locally and read again with [AppProfile.fromMap].
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'email': email,
+    'full_name': fullName,
+    'role': role.dbValue,
+    'shop_id': shopId,
+    'shops': shopName == null ? null : {'name': shopName},
+    'can_discount': canDiscount,
+    'can_reprint': canReprint,
+    'can_fill_stock': canFillStock,
+    'is_active': isActive,
+  };
+
   AppProfile copyWith({
     String? fullName,
     UserRole? role,
