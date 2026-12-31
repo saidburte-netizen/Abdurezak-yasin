@@ -10,8 +10,8 @@ class AppConfig {
   );
 
   /// Keep these two values in step with `version:` in pubspec.yaml.
-  static const String appVersion = '1.0.2';
-  static const String appBuildNumber = '3';
+  static const String appVersion = '1.0.3';
+  static const String appBuildNumber = '4';
 
   static String get versionLabel =>
       'Version $appVersion (build $appBuildNumber)';

@@ -284,6 +284,7 @@ Future<String?> showOutdoorDeliveryDialog(
         'shop_id': result.shopId,
         'business_date': outdoorIsoDate(result.date),
         'note': result.note,
+        'place': result.place,
         'items': result.items,
       });
     } else {
@@ -291,6 +292,7 @@ Future<String?> showOutdoorDeliveryDialog(
         'id': delivery.id,
         'business_date': outdoorIsoDate(result.date),
         'note': result.note,
+        'place': result.place,
         'items': result.items,
       });
     }
@@ -317,12 +319,14 @@ class _DeliveryFormResult {
     required this.shopId,
     required this.date,
     required this.note,
+    required this.place,
     required this.items,
   });
 
   final String shopId;
   final DateTime date;
   final String? note;
+  final String? place;
   final List<Map<String, dynamic>> items;
 }
 
@@ -362,6 +366,7 @@ class _OutdoorDeliveryDialogState
     extends ConsumerState<_OutdoorDeliveryDialog> {
   final List<_LineDraft> _lines = [];
   final TextEditingController _note = TextEditingController();
+  final TextEditingController _place = TextEditingController();
   late String _shopId;
   late DateTime _date;
   String? _error;
@@ -374,6 +379,7 @@ class _OutdoorDeliveryDialogState
     _date = delivery?.businessDate ?? DateTime.now();
     _date = DateTime(_date.year, _date.month, _date.day);
     _note.text = delivery?.note ?? '';
+    _place.text = delivery?.place ?? '';
     if (delivery != null && delivery.items.isNotEmpty) {
       for (final item in delivery.items) {
         _lines.add(
@@ -405,6 +411,7 @@ class _OutdoorDeliveryDialogState
       line.dispose();
     }
     _note.dispose();
+    _place.dispose();
     super.dispose();
   }
 
@@ -453,6 +460,7 @@ class _OutdoorDeliveryDialogState
         shopId: _shopId,
         date: _date,
         note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+        place: _place.text.trim().isEmpty ? null : _place.text.trim(),
         items: items,
       ),
     );
@@ -547,6 +555,17 @@ class _OutdoorDeliveryDialogState
                         label: const Text('Add line'),
                       ),
                       const SizedBox(height: 12),
+                      TextField(
+                        key: const Key('outdoor_delivery_place'),
+                        controller: _place,
+                        maxLength: 200,
+                        decoration: const InputDecoration(
+                          labelText: 'Place (where it was delivered, optional)',
+                          isDense: true,
+                          counterText: '',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       TextField(
                         controller: _note,
                         maxLength: 300,

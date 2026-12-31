@@ -162,7 +162,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/admin/outdoor/report',
-        builder: (_, _) => const OutdoorReportScreen(),
+        builder: (_, state) => OutdoorReportScreen(
+          initialShopId: state.uri.queryParameters['shop'],
+        ),
       ),
       GoRoute(
         path: '/admin/outdoor/:id',

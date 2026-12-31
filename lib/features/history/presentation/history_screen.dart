@@ -6,6 +6,7 @@ import '../../../core/formatting/formatters.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
+import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../../../core/widgets/state_views.dart';
@@ -45,6 +46,33 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     }
   }
 
+  Future<void> _purge(HistoryEntry entry) async {
+    if (_busy) return;
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Delete ${entry.entityLabel.toLowerCase()} forever?',
+      message:
+          '${entry.recordName} is removed from the app and from History. '
+          'This cannot be undone.',
+      confirmLabel: 'Delete forever',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(historyRepositoryProvider).purge(entry.id);
+      if (!mounted) return;
+      ref.invalidate(historyProvider);
+      showAppSnackBar(context, '${entry.entityLabel} deleted forever.');
+    } catch (error) {
+      if (mounted) {
+        showAppSnackBar(context, mapError(error).message, error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final history = ref.watch(historyProvider);
@@ -59,7 +87,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               title: 'History',
               subtitle:
                   'Every edit keeps the old and new values. Every delete '
-                  'keeps who, when and why. Deleted records can be restored.',
+                  'keeps who, when and why. Restore a deleted record, or '
+                  'delete it forever to remove it from the app.',
               actions: [
                 OutlinedButton.icon(
                   onPressed: () => ref.invalidate(historyProvider),
@@ -118,6 +147,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                         entry: entry,
                         busy: _busy,
                         onRestore: () => _restore(entry),
+                        onPurge: () => _purge(entry),
                       );
                     },
                   );
@@ -136,11 +166,13 @@ class _HistoryCard extends StatelessWidget {
     required this.entry,
     required this.busy,
     required this.onRestore,
+    required this.onPurge,
   });
 
   final HistoryEntry entry;
   final bool busy;
   final VoidCallback onRestore;
+  final VoidCallback onPurge;
 
   @override
   Widget build(BuildContext context) {
@@ -208,11 +240,26 @@ class _HistoryCard extends StatelessWidget {
               ),
             ),
             if (entry.isDelete)
-              FilledButton.tonalIcon(
-                key: Key('history_restore_${entry.id}'),
-                onPressed: busy ? null : onRestore,
-                icon: const Icon(Icons.restore, size: 18),
-                label: const Text('Restore'),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FilledButton.tonalIcon(
+                    key: Key('history_restore_${entry.id}'),
+                    onPressed: busy ? null : onRestore,
+                    icon: const Icon(Icons.restore, size: 18),
+                    label: const Text('Restore'),
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    key: Key('history_purge_${entry.id}'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.danger,
+                    ),
+                    onPressed: busy ? null : onPurge,
+                    icon: const Icon(Icons.delete_forever_outlined, size: 18),
+                    label: const Text('Delete forever'),
+                  ),
+                ],
               ),
           ],
         ),

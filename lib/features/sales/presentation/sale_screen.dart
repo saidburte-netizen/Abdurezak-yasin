@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/connectivity/connectivity_providers.dart';
@@ -228,6 +229,78 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
   }
 
   Future<void> _pickPhoto() async {
+    final source = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const Key('sale_photo_camera'),
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take photo'),
+              subtitle: const Text('Capture the customer transfer receipt'),
+              onTap: () => Navigator.of(sheetContext).pop('camera'),
+            ),
+            ListTile(
+              key: const Key('sale_photo_gallery'),
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery or files'),
+              onTap: () => Navigator.of(sheetContext).pop('file'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    if (source == 'camera') {
+      await _capturePhoto();
+    } else {
+      await _pickPhotoFile();
+    }
+  }
+
+  String _safeExt(String name, String? fallback) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.png')) return 'png';
+    if (lower.endsWith('.webp')) return 'webp';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'jpg';
+    final ext = (fallback ?? '').toLowerCase().replaceAll('.', '');
+    return ext == 'png' || ext == 'webp' ? ext : 'jpg';
+  }
+
+  Future<void> _capturePhoto() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 82,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final name = picked.name.isNotEmpty
+          ? picked.name
+          : 'transfer-${DateTime.now().millisecondsSinceEpoch}.jpg';
+      if (mounted) {
+        setState(() {
+          _photoBytes = bytes;
+          _photoName = name;
+          _photoExt = _safeExt(name, null);
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        showAppSnackBar(
+          context,
+          'Could not open the camera. Allow camera access or choose a file.',
+          error: true,
+        );
+      }
+    }
+  }
+
+  Future<void> _pickPhotoFile() async {
     try {
       final file = await FilePicker.pickFile(type: FileType.image);
       if (file == null) return;
@@ -236,7 +309,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
         setState(() {
           _photoBytes = bytes;
           _photoName = file.name;
-          _photoExt = file.extension ?? 'jpg';
+          _photoExt = _safeExt(file.name, file.extension);
         });
       }
     } catch (_) {
@@ -248,6 +321,38 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
         );
       }
     }
+  }
+
+  void _showPhotoFull() {
+    final bytes = _photoBytes;
+    if (bytes == null) return;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.all(12),
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4,
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              ),
+            ),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _setMethod(PaymentMethod method) {
@@ -1253,23 +1358,55 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                   icon: const Icon(Icons.photo_camera_outlined),
                   label: const Text('Attach payment photo'),
                 )
-              else
+              else ...[
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      Icons.check_circle_outline,
-                      color: AppColors.success,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Photo attached: $_photoName',
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.success,
+                    GestureDetector(
+                      onTap: _showPhotoFull,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.memory(
+                          _photoBytes!,
+                          width: 86,
+                          height: 86,
+                          fit: BoxFit.contain,
                         ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.check_circle_outline,
+                                color: AppColors.success,
+                                size: 18,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Photo attached',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.success,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _photoName!,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                          TextButton(
+                            onPressed: _saving ? null : _showPhotoFull,
+                            child: const Text('View full photo'),
+                          ),
+                        ],
                       ),
                     ),
                     IconButton(
@@ -1284,6 +1421,14 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  key: const Key('sale_change_photo'),
+                  onPressed: _saving ? null : _pickPhoto,
+                  icon: const Icon(Icons.cameraswitch_outlined),
+                  label: const Text('Change payment photo'),
+                ),
+              ],
               const SizedBox(height: 6),
               const Text(
                 'Add a reference number or a photo. The photo is kept in a '

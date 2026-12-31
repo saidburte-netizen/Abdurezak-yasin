@@ -89,7 +89,7 @@ class OutdoorRepository {
       final row = await _client
           .from('outdoor_deliveries')
           .select(
-            'id, shop_id, business_date, total, note, '
+            'id, shop_id, business_date, total, note, place, '
             'outdoor_delivery_items(category_name, product_id, price_tag, '
             'unit, quantity, unit_price, line_total)',
           )

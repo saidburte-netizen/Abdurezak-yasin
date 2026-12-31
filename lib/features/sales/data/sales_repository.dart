@@ -83,13 +83,18 @@ class SalesRepository {
     try {
       final ext = extension.toLowerCase().replaceAll('.', '');
       final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+      final contentType = safeExt == 'png'
+          ? 'image/png'
+          : safeExt == 'webp'
+          ? 'image/webp'
+          : 'image/jpeg';
       final path = '$userId/$saleId.$safeExt';
       await _client.storage
           .from(paymentProofBucket)
           .uploadBinary(
             path,
             bytes,
-            fileOptions: const FileOptions(upsert: true),
+            fileOptions: FileOptions(contentType: contentType, upsert: true),
           );
       return path;
     } catch (error, stack) {
@@ -105,6 +110,27 @@ class SalesRepository {
           .createSignedUrl(path, 300);
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Admin only: removes the transfer photo from the receipt and storage.
+  Future<void> deleteSalePaymentPhoto({
+    required String saleId,
+    required String path,
+  }) async {
+    try {
+      await _client.rpc(
+        'admin_delete_sale_payment_photo',
+        params: {'p_sale_id': saleId},
+      );
+      try {
+        await _client.storage.from(paymentProofBucket).remove([path]);
+      } catch (_) {
+        // The receipt no longer points to the photo. A leftover object can
+        // still be removed by an admin later.
+      }
+    } catch (error, stack) {
+      throw mapError(error, stack);
     }
   }
 

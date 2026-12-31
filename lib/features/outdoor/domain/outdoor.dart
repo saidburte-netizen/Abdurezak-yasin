@@ -134,6 +134,7 @@ class OutdoorDelivery {
     required this.total,
     required this.note,
     required this.items,
+    this.place,
     this.alreadyExists = false,
   });
 
@@ -142,6 +143,7 @@ class OutdoorDelivery {
   final DateTime businessDate;
   final num total;
   final String? note;
+  final String? place;
   final List<OutdoorLine> items;
   final bool alreadyExists;
 
@@ -155,6 +157,7 @@ class OutdoorDelivery {
       ),
       total: Validators.parseNumeric(map['total'] ?? map['delivery']?['total']),
       note: (map['note'] ?? map['delivery']?['note']) as String?,
+      place: (map['place'] ?? map['delivery']?['place']) as String?,
       items: rawItems is List
           ? rawItems
                 .whereType<Map>()
@@ -219,6 +222,8 @@ class OutdoorStatementEntry {
     required this.method,
     required this.reference,
     required this.runningBalance,
+    this.place,
+    this.items = const [],
   });
 
   final String id;
@@ -228,23 +233,34 @@ class OutdoorStatementEntry {
   final num amount;
   final OutdoorMethod? method;
   final String? reference;
+  final String? place;
+  final List<OutdoorLine> items;
   final num runningBalance;
 
   bool get isDelivery => kind == 'delivery';
 
-  factory OutdoorStatementEntry.fromMap(Map<String, dynamic> map) =>
-      OutdoorStatementEntry(
-        id: map['id'] as String,
-        kind: (map['kind'] as String?) ?? 'delivery',
-        businessDate: _date(map['business_date']),
-        description: (map['description'] as String?) ?? '',
-        amount: Validators.parseNumeric(map['amount']),
-        method: map['method'] == null
-            ? null
-            : OutdoorMethod.fromDb(map['method']),
-        reference: map['reference'] as String?,
-        runningBalance: Validators.parseNumeric(map['running_balance']),
-      );
+  factory OutdoorStatementEntry.fromMap(Map<String, dynamic> map) {
+    final rawItems = map['items'];
+    return OutdoorStatementEntry(
+      id: map['id'] as String,
+      kind: (map['kind'] as String?) ?? 'delivery',
+      businessDate: _date(map['business_date']),
+      description: (map['description'] as String?) ?? '',
+      amount: Validators.parseNumeric(map['amount']),
+      method: map['method'] == null
+          ? null
+          : OutdoorMethod.fromDb(map['method']),
+      reference: map['reference'] as String?,
+      place: map['place'] as String?,
+      items: rawItems is List
+          ? rawItems
+                .whereType<Map>()
+                .map((e) => OutdoorLine.fromMap(Map<String, dynamic>.from(e)))
+                .toList()
+          : const [],
+      runningBalance: Validators.parseNumeric(map['running_balance']),
+    );
+  }
 }
 
 class OutdoorStatement {
@@ -388,6 +404,8 @@ class OutdoorReportEntry {
     required this.description,
     required this.method,
     required this.reference,
+    this.place,
+    this.items = const [],
   });
 
   final String id;
@@ -399,23 +417,34 @@ class OutdoorReportEntry {
   final String description;
   final OutdoorMethod? method;
   final String? reference;
+  final String? place;
+  final List<OutdoorLine> items;
 
   bool get isDelivery => kind == 'delivery';
 
-  factory OutdoorReportEntry.fromMap(Map<String, dynamic> map) =>
-      OutdoorReportEntry(
-        id: map['id'] as String,
-        kind: (map['kind'] as String?) ?? 'delivery',
-        shopId: (map['shop_id'] as String?) ?? '',
-        shopName: (map['shop_name'] as String?) ?? '',
-        businessDate: _date(map['business_date']),
-        amount: Validators.parseNumeric(map['amount']),
-        description: (map['description'] as String?) ?? '',
-        method: map['method'] == null
-            ? null
-            : OutdoorMethod.fromDb(map['method']),
-        reference: map['reference'] as String?,
-      );
+  factory OutdoorReportEntry.fromMap(Map<String, dynamic> map) {
+    final rawItems = map['items'];
+    return OutdoorReportEntry(
+      id: map['id'] as String,
+      kind: (map['kind'] as String?) ?? 'delivery',
+      shopId: (map['shop_id'] as String?) ?? '',
+      shopName: (map['shop_name'] as String?) ?? '',
+      businessDate: _date(map['business_date']),
+      amount: Validators.parseNumeric(map['amount']),
+      description: (map['description'] as String?) ?? '',
+      method: map['method'] == null
+          ? null
+          : OutdoorMethod.fromDb(map['method']),
+      reference: map['reference'] as String?,
+      place: map['place'] as String?,
+      items: rawItems is List
+          ? rawItems
+                .whereType<Map>()
+                .map((e) => OutdoorLine.fromMap(Map<String, dynamic>.from(e)))
+                .toList()
+          : const [],
+    );
+  }
 }
 
 class OutdoorReport {

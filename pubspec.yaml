@@ -1,7 +1,7 @@
 name: alfiya
 description: "Alfiya Bread and Cake House sales and stock system"
 publish_to: 'none'
-version: 1.0.2+3
+version: 1.0.3+4
 
 environment:
   sdk: ^3.14.4
@@ -20,6 +20,7 @@ dependencies:
   path_provider: ^2.1.5
   path: ^1.9.1
   file_picker: ^13.6.3
+  image_picker: ^1.2.1
   printing: ^6.0.0
   pdf: ^3.14.0
   flutter_thermal_printer: ^3.0.0

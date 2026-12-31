@@ -16,7 +16,9 @@ import '../domain/outdoor.dart';
 /// Outdoor shops report: day, week, month, year or custom range, per shop
 /// and all outdoor shops. Delivered, paid and balance owed. PDF and CSV.
 class OutdoorReportScreen extends ConsumerStatefulWidget {
-  const OutdoorReportScreen({super.key});
+  const OutdoorReportScreen({super.key, this.initialShopId});
+
+  final String? initialShopId;
 
   @override
   ConsumerState<OutdoorReportScreen> createState() =>
@@ -29,6 +31,12 @@ class _OutdoorReportScreenState extends ConsumerState<OutdoorReportScreen> {
   DateTimeRange? _customRange;
   String? _shopId;
   bool _exporting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _shopId = widget.initialShopId;
+  }
 
   DateTime get _today {
     final now = DateTime.now();
@@ -386,15 +394,53 @@ class _OutdoorReportScreenState extends ConsumerState<OutdoorReportScreen> {
                                                   fontWeight: FontWeight.w700,
                                                 ),
                                               ),
-                                              Text(
-                                                '${e.description}'
-                                                '${e.method == null ? '' : '  •  ${e.method!.label}'}'
-                                                '${(e.reference ?? '').trim().isEmpty ? '' : '  •  ${e.reference!.trim()}'}',
-                                                style: const TextStyle(
-                                                  fontSize: 12.5,
-                                                  color: AppColors.textMuted,
+                                              if (e.items.isNotEmpty)
+                                                for (final item in e.items)
+                                                  Text(
+                                                    '${item.priceTag}  •  '
+                                                    '${Formatters.quantity(item.quantity)} ${item.unit}'
+                                                    '  x  ${Formatters.money(item.unitPrice)}'
+                                                    '  =  ${Formatters.money(item.lineTotal)}',
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                    ),
+                                                  )
+                                              else
+                                                Text(
+                                                  e.description,
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    color: AppColors.textMuted,
+                                                  ),
                                                 ),
-                                              ),
+                                              if ((e.place ?? '')
+                                                  .trim()
+                                                  .isNotEmpty)
+                                                Text(
+                                                  'Place: ${e.place!.trim()}',
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    color: AppColors.textMuted,
+                                                  ),
+                                                ),
+                                              if (e.method != null ||
+                                                  (e.reference ?? '')
+                                                      .trim()
+                                                      .isNotEmpty)
+                                                Text(
+                                                  [
+                                                    if (e.method != null)
+                                                      e.method!.label,
+                                                    if ((e.reference ?? '')
+                                                        .trim()
+                                                        .isNotEmpty)
+                                                      e.reference!.trim(),
+                                                  ].join('  •  '),
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    color: AppColors.textMuted,
+                                                  ),
+                                                ),
                                             ],
                                           ),
                                         ),

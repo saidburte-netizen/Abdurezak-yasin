@@ -137,7 +137,8 @@ class AdminShell extends ConsumerWidget {
         ),
         MoreItem(
           label: 'History',
-          subtitle: 'Deleted and edited records. Restore a deleted record',
+          subtitle:
+              'Deleted and edited records. Restore or delete them forever',
           icon: Icons.history,
           onTap: () => context.go('/admin/history'),
         ),

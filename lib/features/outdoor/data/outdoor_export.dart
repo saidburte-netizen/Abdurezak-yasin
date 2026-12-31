@@ -367,6 +367,7 @@ class OutdoorExport {
           pw.SizedBox(height: 4),
           pw.Text(
             'Date: ${Formatters.dateOnly(delivery.businessDate)}'
+            '${(delivery.place ?? '').trim().isEmpty ? '' : '   |   Place: ${delivery.place!.trim()}'}'
             '${(shop.phone ?? '').trim().isEmpty ? '' : '   |   Phone: ${shop.phone!.trim()}'}'
             '${(shop.address ?? '').trim().isEmpty ? '' : '   |   ${shop.address!.trim()}'}',
             style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700),

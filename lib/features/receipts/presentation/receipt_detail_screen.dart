@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/cashier_shell.dart';
+import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../printing/data/printer_settings_repository.dart';
@@ -224,6 +225,43 @@ class _ReceiptBody extends ConsumerWidget {
     }
   }
 
+  Future<void> _deletePhoto(
+    BuildContext context,
+    WidgetRef ref,
+    Sale sale,
+    String path,
+  ) async {
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Delete transfer photo?',
+      message:
+          'The photo is removed from this receipt and from storage. The '
+          'receipt stays.',
+      confirmLabel: 'Delete photo',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return;
+    try {
+      await ref
+          .read(salesRepositoryProvider)
+          .deleteSalePaymentPhoto(saleId: sale.id, path: path);
+      if (!context.mounted) return;
+      ref.invalidate(saleDetailProvider(sale.id));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Transfer photo deleted.')));
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(mapError(error).message),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings =
@@ -278,7 +316,17 @@ class _ReceiptBody extends ConsumerWidget {
                   ),
                   if ((receipt.paymentPhotoPath ?? '').isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    _TransferPhoto(path: receipt.paymentPhotoPath!),
+                    _TransferPhoto(
+                      path: receipt.paymentPhotoPath!,
+                      onDelete: adminMode
+                          ? () => _deletePhoto(
+                              context,
+                              ref,
+                              sale,
+                              receipt.paymentPhotoPath!,
+                            )
+                          : null,
+                    ),
                   ],
                 ],
               ),
@@ -384,9 +432,45 @@ class _ReceiptBody extends ConsumerWidget {
 /// The transfer photo saved with the sale. Only the admin and the selling
 /// cashier can open the private payment-proofs bucket.
 class _TransferPhoto extends ConsumerWidget {
-  const _TransferPhoto({required this.path});
+  const _TransferPhoto({required this.path, this.onDelete});
 
   final String path;
+  final VoidCallback? onDelete;
+
+  void _openFull(BuildContext context, String url) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.all(12),
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 5,
+                child: Image.network(
+                  url,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) =>
+                      const Text('Could not load the transfer photo.'),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -420,16 +504,36 @@ class _TransferPhoto extends ConsumerWidget {
                 const SizedBox(height: 6),
                 ConstrainedBox(
                   constraints: const BoxConstraints(
-                    maxWidth: 300,
-                    maxHeight: 320,
+                    maxWidth: 460,
+                    maxHeight: 480,
                   ),
-                  child: Image.network(
-                    url,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) =>
-                        const Text('Could not load the transfer photo.'),
+                  child: GestureDetector(
+                    onTap: () => _openFull(context, url),
+                    child: Image.network(
+                      url,
+                      key: const Key('transfer_photo_image'),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) =>
+                          const Text('Could not load the transfer photo.'),
+                    ),
                   ),
                 ),
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  onPressed: () => _openFull(context, url),
+                  icon: const Icon(Icons.fullscreen, size: 18),
+                  label: const Text('View full photo'),
+                ),
+                if (onDelete != null)
+                  OutlinedButton.icon(
+                    key: const Key('transfer_photo_delete'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.danger,
+                    ),
+                    onPressed: onDelete,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: const Text('Delete photo'),
+                  ),
               ],
             ),
           ),

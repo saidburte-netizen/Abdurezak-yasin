@@ -862,7 +862,7 @@ class _ManageCard extends StatelessWidget {
       ),
       _ManageLink(
         'History',
-        'Edited and deleted records. Restore a deleted record',
+        'Edited and deleted records. Restore or delete them forever',
         Icons.history,
         '/admin/history',
       ),

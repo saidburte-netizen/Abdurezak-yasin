@@ -241,8 +241,8 @@ ok((await db.query(`select id from storage.buckets order by id`)).rows.length ==
   'product-images, branding and payment-proofs buckets exist');
 ok((await db.query(`select public from storage.buckets where id='payment-proofs'`)).rows[0].public === false,
   'payment-proofs bucket is private');
-ok((await db.query(`select count(*)::int as n from pg_policies where schemaname='storage'`)).rows[0].n === 5,
-  'storage policies exist for product images, branding and payment proofs');
+ok((await db.query(`select count(*)::int as n from pg_policies where schemaname='storage'`)).rows[0].n === 6,
+  'storage policies exist for product images, branding, payment proofs and admin delete');
 ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,
   'RLS is enabled on every public table');
 
@@ -1338,6 +1338,53 @@ await asUser(ADMIN, async () => {
     'deleting a stock entry reverses its stock effect');
   await rpc(`public.admin_restore_record(${await histId('stock_entry', seRow.id, 'delete')})`);
   ok(await stockOf(SHOP1, prod) === s0 - 1, 'restoring a stock entry applies its effect again');
+});
+
+// Delete and recreate the same name, delete forever, outdoor details, photo delete.
+const CAT_REUSE_DEL = 'f1000000-0000-4000-8000-000000000091';
+const CAT_REUSE_NEW = 'f1000000-0000-4000-8000-000000000092';
+const OUT_DEL3 = 'f3000000-0000-4000-8000-000000000093';
+await asUser(ADMIN, async () => {
+  await db.exec(`insert into public.categories (id, name, sort_order) values ('${CAT_REUSE_DEL}', 'ReuseCat', 90)`);
+  await rpc(`public.admin_delete_record('category', '${CAT_REUSE_DEL}', 'Wrong name')`);
+  await db.exec(`insert into public.categories (id, name, sort_order) values ('${CAT_REUSE_NEW}', 'ReuseCat', 90)`);
+  ok((await db.query(`select count(*)::int n from public.categories where id='${CAT_REUSE_NEW}'`)).rows[0].n === 1,
+    'a deleted category name can be used again');
+  const catHist = await histId('category', CAT_REUSE_DEL, 'delete');
+  const purged = await rpc(`public.admin_purge_record(${catHist})`);
+  ok(purged.permanently_removed === true &&
+     (await db.query(`select count(*)::int n from public.record_history where entity_type='category' and entity_id='${CAT_REUSE_DEL}'`)).rows[0].n === 0 &&
+     (await db.query(`select count(*)::int n from public.categories where id='${CAT_REUSE_DEL}'`)).rows[0].n === 0,
+    'delete forever removes a deleted category and its History rows');
+
+  await rpc(`public.save_outdoor_delivery(${j({ id: OUT_DEL3, shop_id: OUT1, business_date: ADDIS_TODAY, place: 'Kera shop', note: 'With place', items: [{ category_name: 'Bread', product_id: PROD1, price_tag: 'White bread', unit: 'loaf', quantity: '2', unit_price: '18.00' }] })})`);
+  const st = await rpc(`public.outdoor_statement('${OUT1}')`);
+  const row = st.entries.find((e) => e.id === OUT_DEL3);
+  ok(row && row.place === 'Kera shop' && row.items.length === 1 && row.items[0].price_tag === 'White bread' && Number(row.items[0].unit_price) === 18,
+    'outdoor statement keeps place and product details');
+  const rep = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}', '${OUT1}')`);
+  const rrow = rep.entries.find((e) => e.id === OUT_DEL3);
+  ok(rrow && rrow.place === 'Kera shop' && rrow.items.length === 1 && Number(rrow.items[0].line_total) === 36 && /18\.00/.test(rrow.description),
+    'outdoor report entries keep place and product details');
+  const edit = await rpc(`public.admin_save_record('outdoor_delivery', ${j({ id: OUT_DEL3, business_date: ADDIS_TODAY, place: 'New place', note: 'Edited', items: [{ category_name: 'Bread', product_id: PROD1, price_tag: 'White bread', unit: 'loaf', quantity: '2', unit_price: '18.00' }] })})`);
+  ok(edit.place === 'New place', 'outdoor delivery edit keeps the place');
+  await rpc(`public.admin_delete_record('outdoor_delivery', '${OUT_DEL3}', 'Entered by mistake')`);
+  const delHist = await histId('outdoor_delivery', OUT_DEL3, 'delete');
+  await rpc(`public.admin_purge_record(${delHist})`);
+  ok((await db.query(`select count(*)::int n from public.outdoor_deliveries where id='${OUT_DEL3}'`)).rows[0].n === 0 &&
+     (await db.query(`select count(*)::int n from public.record_history where entity_id='${OUT_DEL3}'`)).rows[0].n === 0,
+    'delete forever removes an outdoor delivery and its History rows');
+
+  const photoDel = await rpc(`public.admin_delete_sale_payment_photo('${SALE_PHOTO}')`);
+  ok(photoDel.payment_photo_path === null &&
+     (photoDel.receipt_snapshot === null || photoDel.receipt_snapshot.payment_photo_path === null),
+    'admin removes the transfer photo from the receipt and snapshot');
+  const storageDel = await db.query(`delete from storage.objects where bucket_id='payment-proofs' and name='${CASH1}/proof.jpg' returning id`);
+  ok(storageDel.rows.length === 1, 'admin can delete the transfer photo file');
+});
+await asUser(CASH1, async () => {
+  await expectError(`select public.admin_delete_sale_payment_photo('${SALE_PHOTO}')`,
+    /Only an admin/i, 'cashier cannot delete a transfer photo');
 });
 
 // History is admin-read and RLS is on for every table.

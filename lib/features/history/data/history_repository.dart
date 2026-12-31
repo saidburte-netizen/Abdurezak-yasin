@@ -72,4 +72,16 @@ class HistoryRepository {
       throw mapError(error, stack);
     }
   }
+
+  /// Removes a deleted record from History forever.
+  Future<void> purge(int historyId) async {
+    try {
+      await _client.rpc(
+        'admin_purge_record',
+        params: {'p_history_id': historyId},
+      );
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
 }

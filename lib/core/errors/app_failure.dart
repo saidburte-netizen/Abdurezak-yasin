@@ -133,7 +133,8 @@ AppFailure mapError(Object error, [StackTrace? stackTrace]) {
         return NotFoundFailure(cause: error);
       case '23505':
         return ConflictFailure(
-          'This value already exists. Use a different value.',
+          'This name is already used by an active record. Use a different '
+          'name or restore the old one first.',
           cause: error,
         );
       case '23503':
@@ -197,7 +198,7 @@ AppFailure mapError(Object error, [StackTrace? stackTrace]) {
     }
     if (status == 409) {
       return ConflictFailure(
-        detail ?? 'This value already exists.',
+        detail ?? 'This name is already used by an active record.',
         cause: error,
       );
     }

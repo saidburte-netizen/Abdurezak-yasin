@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 
@@ -247,6 +248,14 @@ class OutdoorShopDetailScreen extends ConsumerWidget {
                       label: const Text('Add payment'),
                     ),
                     OutlinedButton.icon(
+                      key: const Key('outdoor_detail_report'),
+                      onPressed: () => context.push(
+                        '/admin/outdoor/report?shop=${Uri.encodeQueryComponent(shop.id)}',
+                      ),
+                      icon: const Icon(Icons.bar_chart_outlined),
+                      label: const Text('Report'),
+                    ),
+                    OutlinedButton.icon(
                       key: const Key('outdoor_detail_print_statement'),
                       onPressed: () => _printStatement(context, statement),
                       icon: const Icon(Icons.print_outlined),
@@ -435,10 +444,31 @@ class _EntryCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 3),
-                  Text(
-                    entry.description,
-                    style: const TextStyle(fontSize: 13.5),
-                  ),
+                  if (entry.items.isNotEmpty)
+                    for (final item in entry.items)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Text(
+                          '${item.priceTag}  •  '
+                          '${Formatters.quantity(item.quantity)} ${item.unit}'
+                          '  x  ${Formatters.money(item.unitPrice)}'
+                          '  =  ${Formatters.money(item.lineTotal)}',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      )
+                  else
+                    Text(
+                      entry.description,
+                      style: const TextStyle(fontSize: 13.5),
+                    ),
+                  if ((entry.place ?? '').trim().isNotEmpty)
+                    Text(
+                      'Place: ${entry.place!.trim()}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
                   if ((entry.reference ?? '').trim().isNotEmpty)
                     Text(
                       'Ref / note: ${entry.reference!.trim()}',

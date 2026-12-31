@@ -87,6 +87,63 @@ Deno.serve(async (req) => {
         createError?.status === 422 ||
         /already|exists|registered/i.test(message)
       ) {
+        // A deleted cashier can get the account back with the same email.
+        const { data: oldProfile } = await admin
+          .from("profiles")
+          .select("id, deleted_at")
+          .eq("email", cleanEmail)
+          .maybeSingle();
+        if (oldProfile?.deleted_at) {
+          const { error: restoreAuthError } = await admin.auth.admin
+            .updateUserById(oldProfile.id, {
+              password: password,
+              email_confirm: true,
+              user_metadata: { full_name: cleanName, shop_id: shopId },
+              ban_duration: "none",
+            });
+          if (restoreAuthError) {
+            return fail(
+              "Could not restore the deleted cashier account. Try again.",
+              500,
+            );
+          }
+          const { data: profile, error: profileError } = await admin
+            .from("profiles")
+            .update({
+              full_name: cleanName,
+              email: cleanEmail,
+              role: "cashier",
+              shop_id: shopId,
+              can_discount: canDiscount,
+              can_reprint: canReprint,
+              can_fill_stock: canFillStock,
+              is_active: true,
+              deleted_at: null,
+              deleted_by: null,
+              delete_reason: null,
+            })
+            .eq("id", oldProfile.id)
+            .select(
+              "id, email, full_name, role, shop_id, can_discount, can_reprint, can_fill_stock, is_active",
+            )
+            .single();
+          if (profileError || !profile) {
+            return fail("Could not save the cashier profile. Try again.", 500);
+          }
+          await admin.from("audit_log").insert({
+            actor_id: auth.caller.id,
+            action: "cashier.restore_deleted",
+            entity_type: "profile",
+            entity_id: oldProfile.id,
+            details: {
+              email: cleanEmail,
+              full_name: cleanName,
+              shop_id: shopId,
+              shop_name: shop.name,
+            },
+          });
+          return json({ cashier: profile }, 201);
+        }
         return fail("An account with this email already exists.", 409);
       }
       return fail("Could not create the account. Try again.", 500);

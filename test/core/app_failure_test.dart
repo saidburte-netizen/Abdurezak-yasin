@@ -64,7 +64,7 @@ void main() {
         const PostgrestException(message: 'duplicate key', code: '23505'),
       );
       expect(failure.kind, FailureKind.conflict);
-      expect(failure.message, contains('already exists'));
+      expect(failure.message, contains('already used by an active record'));
     });
 
     test('maps missing rows to not found', () {
