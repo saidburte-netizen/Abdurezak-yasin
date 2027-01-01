@@ -241,8 +241,8 @@ ok((await db.query(`select id from storage.buckets order by id`)).rows.length ==
   'product-images, branding and payment-proofs buckets exist');
 ok((await db.query(`select public from storage.buckets where id='payment-proofs'`)).rows[0].public === false,
   'payment-proofs bucket is private');
-ok((await db.query(`select count(*)::int as n from pg_policies where schemaname='storage'`)).rows[0].n === 6,
-  'storage policies exist for product images, branding, payment proofs and admin delete');
+ok((await db.query(`select count(*)::int as n from pg_policies where schemaname='storage'`)).rows[0].n === 7,
+  'storage policies exist for product images, branding, payment proofs and photo delete');
 ok((await db.query(`select count(*)::int as n from pg_tables where schemaname='public' and rowsecurity = false`)).rows[0].n === 0,
   'RLS is enabled on every public table');
 
@@ -1424,6 +1424,20 @@ await asUser(ADMIN, async () => {
 await asUser(CASH1, async () => {
   await expectError(`select public.admin_delete_sale_payment_photo('${SALE_PHOTO}')`,
     /Only an admin/i, 'cashier cannot delete a transfer photo');
+  await db.exec(`insert into storage.objects (bucket_id, name) values ('payment-proofs', '${CASH1}/changed-photo.jpg')`);
+  const own = await db.query(`delete from storage.objects where bucket_id='payment-proofs' and name='${CASH1}/changed-photo.jpg' returning id`);
+  ok(own.rows.length === 1, 'cashier can remove a photo upload from the own folder');
+});
+await asUser(CASH2, async () => {
+  await db.exec(`insert into storage.objects (bucket_id, name) values ('payment-proofs', '${CASH2}/kept.jpg')`);
+});
+await asUser(CASH1, async () => {
+  const other = await db.query(`delete from storage.objects where bucket_id='payment-proofs' and name='${CASH2}/kept.jpg' returning id`);
+  ok(other.rows.length === 0, 'cashier cannot delete a photo in another folder');
+});
+await asUser(ADMIN, async () => {
+  const adminDel = await db.query(`delete from storage.objects where bucket_id='payment-proofs' and name='${CASH2}/kept.jpg' returning id`);
+  ok(adminDel.rows.length === 1, 'admin can delete a payment photo file');
 });
 
 // History is admin-read and RLS is on for every table.

@@ -68,7 +68,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(AppConfig.versionLabel), findsOneWidget);
-    expect(find.text('Version 1.0.4 (build 5)'), findsOneWidget);
+    expect(find.text('Version 1.0.5 (build 6)'), findsOneWidget);
   });
 
   testWidgets('connection error screen shows the real problem and retry', (

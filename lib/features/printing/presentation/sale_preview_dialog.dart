@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../sales/presentation/transfer_photo_view.dart';
 import '../domain/receipt_data.dart';
 import 'receipt_widget.dart';
 
@@ -15,9 +18,12 @@ const ButtonStyle _compact = ButtonStyle(
 );
 
 class SalePreviewDialog extends StatelessWidget {
-  const SalePreviewDialog({super.key, required this.data});
+  const SalePreviewDialog({super.key, required this.data, this.photoBytes});
 
   final ReceiptData data;
+
+  /// Transfer photo the user saved, shown with the receipt preview.
+  final Uint8List? photoBytes;
 
   @override
   Widget build(BuildContext context) {
@@ -70,10 +76,19 @@ class SalePreviewDialog extends StatelessWidget {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
                 child: Center(
-                  child: Material(
-                    elevation: 1,
-                    color: Colors.white,
-                    child: ReceiptView(data: data, width: 300),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Material(
+                        elevation: 1,
+                        color: Colors.white,
+                        child: ReceiptView(data: data, width: 300),
+                      ),
+                      if (photoBytes != null) ...[
+                        const SizedBox(height: 12),
+                        TransferPhotoView(bytes: photoBytes),
+                      ],
+                    ],
                   ),
                 ),
               ),

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/errors/app_failure.dart';
 import '../../../core/local/app_database.dart';
 import '../../../core/supabase/supabase_providers.dart';
+import '../../../core/utils/uuid.dart';
 import '../domain/sale.dart';
 
 final salesRepositoryProvider = Provider<SalesRepository>(
@@ -72,6 +73,30 @@ class SalesRepository {
 
   static const String paymentProofBucket = 'payment-proofs';
 
+  /// Writes photo bytes to the private bucket under the cashier id folder
+  /// so the storage policy allows the upload.
+  Future<String> _putProof({
+    required String path,
+    required Uint8List bytes,
+    required String extension,
+  }) async {
+    final ext = extension.toLowerCase().replaceAll('.', '');
+    final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+    final contentType = safeExt == 'png'
+        ? 'image/png'
+        : safeExt == 'webp'
+        ? 'image/webp'
+        : 'image/jpeg';
+    await _client.storage
+        .from(paymentProofBucket)
+        .uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(contentType: contentType, upsert: true),
+        );
+    return path;
+  }
+
   /// Uploads a payment photo to the private bucket. The path starts with the
   /// cashier id so the storage policy allows it.
   Future<String> uploadPaymentProof({
@@ -83,22 +108,45 @@ class SalesRepository {
     try {
       final ext = extension.toLowerCase().replaceAll('.', '');
       final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
-      final contentType = safeExt == 'png'
-          ? 'image/png'
-          : safeExt == 'webp'
-          ? 'image/webp'
-          : 'image/jpeg';
-      final path = '$userId/$saleId.$safeExt';
-      await _client.storage
-          .from(paymentProofBucket)
-          .uploadBinary(
-            path,
-            bytes,
-            fileOptions: FileOptions(contentType: contentType, upsert: true),
-          );
-      return path;
+      return await _putProof(
+        path: '$userId/$saleId.$safeExt',
+        bytes: bytes,
+        extension: safeExt,
+      );
     } catch (error, stack) {
       throw mapError(error, stack);
+    }
+  }
+
+  /// Uploads a transfer receipt photo as soon as the user saves it.
+  ///
+  /// The path is kept on the sale when the user confirms the sale. A photo
+  /// that is not kept is removed with [deleteOwnPaymentProof].
+  Future<String> uploadTransferPhoto({
+    required String userId,
+    required Uint8List bytes,
+    required String extension,
+  }) async {
+    try {
+      final ext = extension.toLowerCase().replaceAll('.', '');
+      final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+      return await _putProof(
+        path: '$userId/transfer-${generateUuid()}.$safeExt',
+        bytes: bytes,
+        extension: safeExt,
+      );
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
+  /// Best effort: removes a transfer photo the cashier uploaded but did not
+  /// keep on a sale (removed, changed or cancelled before the sale).
+  Future<void> deleteOwnPaymentProof(String path) async {
+    try {
+      await _client.storage.from(paymentProofBucket).remove([path]);
+    } catch (_) {
+      // The sale never points at this file, so a leftover can be ignored.
     }
   }
 

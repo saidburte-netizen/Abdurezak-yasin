@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../sales/presentation/transfer_photo_view.dart';
 import '../data/printer_settings_repository.dart';
 import '../data/printing_service.dart';
 import '../domain/receipt_data.dart';
@@ -184,10 +185,19 @@ class _ReceiptDialogState extends ConsumerState<ReceiptDialog> {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
                 child: Center(
-                  child: Material(
-                    elevation: 1,
-                    color: Colors.white,
-                    child: ReceiptView(data: widget.data, width: 300),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Material(
+                        elevation: 1,
+                        color: Colors.white,
+                        child: ReceiptView(data: widget.data, width: 300),
+                      ),
+                      if ((widget.data.paymentPhotoPath ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        TransferPhotoView(path: widget.data.paymentPhotoPath),
+                      ],
+                    ],
                   ),
                 ),
               ),

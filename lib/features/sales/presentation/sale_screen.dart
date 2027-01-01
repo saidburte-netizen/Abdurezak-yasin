@@ -68,6 +68,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
   Uint8List? _photoBytes;
   String? _photoName;
   String _photoExt = 'jpg';
+  String? _photoPath;
 
   bool get _isTransfer => _method != PaymentMethod.cash;
 
@@ -143,6 +144,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     if (shopId == _shopId) return;
     setState(() {
       _shopId = shopId;
+      unawaited(_deleteStoredPhoto(_photoPath));
       _clearAll();
     });
   }
@@ -220,6 +222,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     _method = PaymentMethod.cash;
     _photoBytes = null;
     _photoName = null;
+    _photoPath = null;
     _categoryId = null;
   }
 
@@ -283,11 +286,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
           ? picked.name
           : 'transfer-${DateTime.now().millisecondsSinceEpoch}.jpg';
       if (mounted) {
-        setState(() {
-          _photoBytes = bytes;
-          _photoName = name;
-          _photoExt = _safeExt(name, null);
-        });
+        await _reviewPhoto(bytes, name, _safeExt(name, null));
       }
     } catch (_) {
       if (mounted) {
@@ -306,11 +305,11 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
       if (file == null) return;
       final bytes = await file.readAsBytes();
       if (mounted) {
-        setState(() {
-          _photoBytes = bytes;
-          _photoName = file.name;
-          _photoExt = _safeExt(file.name, file.extension);
-        });
+        await _reviewPhoto(
+          bytes,
+          file.name,
+          _safeExt(file.name, file.extension),
+        );
       }
     } catch (_) {
       if (mounted) {
@@ -321,6 +320,52 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
         );
       }
     }
+  }
+
+  /// Shows the captured photo and saves it to the private bucket when the
+  /// user taps Save photo. A failed upload keeps the dialog open with the
+  /// real error.
+  Future<void> _reviewPhoto(
+    Uint8List bytes,
+    String name,
+    String extension,
+  ) async {
+    final savedPath = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _TransferPhotoSaveDialog(
+        bytes: bytes,
+        name: name,
+        extension: extension,
+      ),
+    );
+    if (savedPath == null || !mounted) return;
+    final oldPath = _photoPath;
+    setState(() {
+      _photoBytes = bytes;
+      _photoName = name;
+      _photoExt = extension;
+      _photoPath = savedPath;
+    });
+    unawaited(_deleteStoredPhoto(oldPath));
+    if (mounted) {
+      showAppSnackBar(context, 'Transfer photo saved.');
+    }
+  }
+
+  Future<void> _deleteStoredPhoto(String? path) async {
+    if (path == null || path.isEmpty) return;
+    await ref.read(salesRepositoryProvider).deleteOwnPaymentProof(path);
+  }
+
+  void _removePhoto() {
+    final oldPath = _photoPath;
+    setState(() {
+      _photoBytes = null;
+      _photoName = null;
+      _photoPath = null;
+    });
+    unawaited(_deleteStoredPhoto(oldPath));
   }
 
   void _showPhotoFull() {
@@ -356,12 +401,16 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
   }
 
   void _setMethod(PaymentMethod method) {
+    if (method == PaymentMethod.cash) {
+      unawaited(_deleteStoredPhoto(_photoPath));
+    }
     _set(() {
       _method = method;
       if (method == PaymentMethod.cash) {
         _reference.clear();
         _photoBytes = null;
         _photoName = null;
+        _photoPath = null;
       } else {
         _cash.clear();
       }
@@ -551,7 +600,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
         return;
       }
       final online = ref.read(isOnlineProvider).value ?? true;
-      if (_photoBytes != null && !online) {
+      if (_photoBytes != null && _photoPath == null && !online) {
         showAppSnackBar(
           context,
           'Photo upload needs internet. Enter a reference number or try '
@@ -572,7 +621,9 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
       discountCents: discountCents,
       cashCents: cashCents,
       reference: reference,
-      photoPath: _photoBytes != null ? '${profile.id}/$previewId.jpg' : null,
+      photoPath:
+          _photoPath ??
+          (_photoBytes != null ? '${profile.id}/$previewId.jpg' : null),
       now: now,
     );
     final preview = ReceiptData.fromPending(
@@ -586,7 +637,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     final action = await showDialog<SalePreviewAction>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => SalePreviewDialog(data: preview),
+      builder: (_) => SalePreviewDialog(data: preview, photoBytes: _photoBytes),
     );
     if (!mounted || action == null || action == SalePreviewAction.edit) {
       return;
@@ -620,8 +671,8 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
     final now = DateTime.now().toUtc();
 
     final online = ref.read(isOnlineProvider).value ?? true;
-    String? photoPath;
-    if (_isTransfer && _photoBytes != null) {
+    String? photoPath = _photoPath;
+    if (_isTransfer && photoPath == null && _photoBytes != null) {
       if (!online) {
         if (mounted) {
           setState(() => _saving = false);
@@ -1124,7 +1175,12 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                 const Spacer(),
                 if (_lines.isNotEmpty)
                   TextButton(
-                    onPressed: _saving ? null : () => _set(_clearAll),
+                    onPressed: _saving
+                        ? null
+                        : () => _set(() {
+                            unawaited(_deleteStoredPhoto(_photoPath));
+                            _clearAll();
+                          }),
                     child: const Text('Clear'),
                   ),
               ],
@@ -1379,17 +1435,20 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Icon(
+                              const Icon(
                                 Icons.check_circle_outline,
                                 color: AppColors.success,
                                 size: 18,
                               ),
-                              SizedBox(width: 6),
+                              const SizedBox(width: 6),
                               Text(
-                                'Photo attached',
-                                style: TextStyle(
+                                _photoPath != null
+                                    ? 'Photo saved'
+                                    : 'Photo attached',
+                                key: const Key('sale_photo_status'),
+                                style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.success,
                                 ),
@@ -1411,12 +1470,7 @@ class _SaleScreenState extends ConsumerState<SaleScreen> {
                     ),
                     IconButton(
                       tooltip: 'Remove photo',
-                      onPressed: _saving
-                          ? null
-                          : () => setState(() {
-                              _photoBytes = null;
-                              _photoName = null;
-                            }),
+                      onPressed: _saving ? null : _removePhoto,
                       icon: const Icon(Icons.close),
                     ),
                   ],
@@ -1885,6 +1939,169 @@ class _TotalRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Shows a taken or chosen transfer photo and stores it when the user taps
+/// Save photo. It returns the stored path, or null when the user cancels.
+class _TransferPhotoSaveDialog extends ConsumerStatefulWidget {
+  const _TransferPhotoSaveDialog({
+    required this.bytes,
+    required this.name,
+    required this.extension,
+  });
+
+  final Uint8List bytes;
+  final String name;
+  final String extension;
+
+  @override
+  ConsumerState<_TransferPhotoSaveDialog> createState() =>
+      _TransferPhotoSaveDialogState();
+}
+
+class _TransferPhotoSaveDialogState
+    extends ConsumerState<_TransferPhotoSaveDialog> {
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final profile = ref.read(currentProfileProvider);
+    if (profile == null) {
+      setState(() => _error = 'Sign in again to save the photo.');
+      return;
+    }
+    final online = ref.read(isOnlineProvider).value ?? true;
+    if (!online) {
+      setState(
+        () => _error =
+            'Photo upload needs internet. Try again when you are online.',
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final path = await ref
+          .read(salesRepositoryProvider)
+          .uploadTransferPhoto(
+            userId: profile.id,
+            bytes: widget.bytes,
+            extension: widget.extension,
+          );
+      if (!mounted) return;
+      Navigator.of(context).pop(path);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = mapError(error).message;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      insetPadding: const EdgeInsets.all(12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 720),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.photo_camera_outlined),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Transfer photo',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Check the photo. Tap Save photo to store it with this sale.',
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 10),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Center(
+                    child: InteractiveViewer(
+                      minScale: 0.5,
+                      maxScale: 5,
+                      child: Image.memory(
+                        widget.bytes,
+                        key: const Key('sale_photo_preview'),
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                widget.name,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _error!,
+                    key: const Key('sale_photo_error'),
+                    style: const TextStyle(color: AppColors.danger),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    key: const Key('sale_photo_cancel'),
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    key: const Key('sale_photo_save'),
+                    onPressed: _saving ? null : _save,
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.save_outlined),
+                    label: Text(_saving ? 'Saving photo...' : 'Save photo'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
