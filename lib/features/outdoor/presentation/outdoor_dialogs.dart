@@ -999,3 +999,220 @@ class _OutdoorPaymentDialogState extends State<_OutdoorPaymentDialog> {
     );
   }
 }
+
+/// Edit the total paid amount of one outdoor shop. Returns a message on save,
+/// null on cancel.
+Future<String?> showOutdoorEditPaidDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required OutdoorShopSummary shop,
+}) async {
+  final result = await showDialog<_PaidFormResult>(
+    context: context,
+    builder: (_) => _OutdoorPaidDialog(shop: shop),
+  );
+  if (result == null || !context.mounted) return null;
+  try {
+    await ref
+        .read(outdoorRepositoryProvider)
+        .setPaid(
+          shopId: shop.id,
+          amount: result.amount,
+          method: result.method.dbValue,
+          businessDate: outdoorIsoDate(result.date),
+          reference: result.reference,
+        );
+    if (!context.mounted) return null;
+    return 'Paid amount updated.';
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(mapError(error).message),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+    return null;
+  }
+}
+
+class _PaidFormResult {
+  const _PaidFormResult({
+    required this.date,
+    required this.amount,
+    required this.method,
+    required this.reference,
+  });
+
+  final DateTime date;
+  final String amount;
+  final OutdoorMethod method;
+  final String? reference;
+}
+
+class _OutdoorPaidDialog extends StatefulWidget {
+  const _OutdoorPaidDialog({required this.shop});
+
+  final OutdoorShopSummary shop;
+
+  @override
+  State<_OutdoorPaidDialog> createState() => _OutdoorPaidDialogState();
+}
+
+class _OutdoorPaidDialogState extends State<_OutdoorPaidDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _amount;
+  final _reference = TextEditingController();
+  late DateTime _date;
+  OutdoorMethod _method = OutdoorMethod.cash;
+
+  @override
+  void initState() {
+    super.initState();
+    _amount = TextEditingController(text: _priceText(widget.shop.paid));
+    final now = DateTime.now();
+    _date = DateTime(now.year, now.month, now.day);
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _reference.dispose();
+    super.dispose();
+  }
+
+  num get _newPaid => Validators.parseNumeric(_amount.text.trim());
+
+  num get _balanceAfter {
+    final shop = widget.shop;
+    return shop.openingBalance + shop.delivered - _newPaid;
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.of(context).pop(
+      _PaidFormResult(
+        date: _date,
+        amount: Validators.normalizeMoney(_amount.text),
+        method: _method,
+        reference: _reference.text.trim().isEmpty
+            ? null
+            : _reference.text.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shop = widget.shop;
+    final balance = _balanceAfter;
+    return AlertDialog(
+      title: const Text('Edit paid amount'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  shop.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Current paid: ${Formatters.money(shop.paid)}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  key: const Key('outdoor_paid_amount'),
+                  controller: _amount,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Total paid (ETB)',
+                    helperText:
+                        'Write the full amount this shop has paid. The app '
+                        'adds or corrects payments to match it.',
+                  ),
+                  validator: (v) => Validators.money(v, allowZero: true),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  balance > 0
+                      ? 'Balance owed after change: '
+                            '${Formatters.money(balance)}'
+                      : balance < 0
+                      ? 'Advance after change: '
+                            '${Formatters.money(-balance)}'
+                      : 'Balance after change: 0.00',
+                  key: const Key('outdoor_paid_preview'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const Key('outdoor_paid_date'),
+                  onPressed: () => _pickDate(
+                    context,
+                    _date,
+                    (d) => setState(() => _date = d),
+                  ),
+                  icon: const Icon(Icons.event, size: 18),
+                  label: Text('Date: ${Formatters.dateOnly(_date)}'),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Paid by',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                SegmentedButton<OutdoorMethod>(
+                  key: const Key('outdoor_paid_method'),
+                  segments: [
+                    for (final m in OutdoorMethod.values)
+                      ButtonSegment(value: m, label: Text(m.label)),
+                  ],
+                  selected: {_method},
+                  onSelectionChanged: (s) => setState(() => _method = s.first),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  key: const Key('outdoor_paid_reference'),
+                  controller: _reference,
+                  maxLength: 200,
+                  decoration: const InputDecoration(
+                    labelText: 'Reference or note (optional)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('outdoor_paid_save'),
+          onPressed: _submit,
+          child: const Text('Save paid amount'),
+        ),
+      ],
+    );
+  }
+}

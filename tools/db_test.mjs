@@ -1045,9 +1045,47 @@ await asUser(ADMIN, async () => {
   ok(Number(ov[0].paid) === 600 && Number(ov[0].advance) === 106,
     'restored outdoor payment counts again in overview');
 
+  // Edit the total paid amount of the shop in one action.
+  await expectError(`select public.admin_set_outdoor_paid('${OUT1}', -5)`,
+    /cannot be negative/i, 'paid amount cannot be negative');
+  await expectError(`select public.admin_set_outdoor_paid('${OUT1}', 100, 'card')`,
+    /Cash, Bank or Telebirr/i, 'paid amount method must be cash, bank or telebirr');
+  const paidUp = await rpc(`public.admin_set_outdoor_paid('${OUT1}', 700, 'cash', '${ADDIS_TODAY}', 'Correction')`);
+  ok(Number(paidUp.paid) === 700 && Number(paidUp.changed) === 1,
+    'admin raises the total paid amount with one new payment');
+  ov = await rpc('public.outdoor_overview()');
+  ok(Number(ov[0].paid) === 700 && Number(ov[0].balance) === -206,
+    'overview follows the new paid amount');
+  const stPaidUp = await rpc(`public.outdoor_statement('${OUT1}')`);
+  ok(Number(stPaidUp.paid) === 700 &&
+     stPaidUp.entries.some((e) => e.kind === 'payment' && Number(e.amount) === 100 && e.reference === 'Correction'),
+    'statement shows the added payment for the paid amount');
+  const repPaidUp = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(repPaidUp.summary.paid) === 700,
+    'report follows the new paid amount');
+  const paidSame = await rpc(`public.admin_set_outdoor_paid('${OUT1}', 700)`);
+  ok(Number(paidSame.changed) === 0,
+    'setting the same paid amount changes nothing');
+  const paidDown = await rpc(`public.admin_set_outdoor_paid('${OUT1}', 250)`);
+  ok(Number(paidDown.paid) === 250 && Number(paidDown.changed) > 0,
+    'admin lowers the total paid amount');
+  ov = await rpc('public.outdoor_overview()');
+  const corrDeletes = (await db.query(`select count(*)::int n from public.record_history where entity_type='outdoor_payment' and action='delete' and reason like 'Paid amount changed%'`)).rows[0].n;
+  const corrEdits = (await db.query(`select count(*)::int n from public.record_history where entity_type='outdoor_payment' and action='edit' and reason like 'Paid amount changed%'`)).rows[0].n;
+  ok(Number(ov[0].paid) === 250 && Number(ov[0].balance) === 244 && Number(ov[0].advance) === 0 &&
+     corrDeletes >= 1 && corrEdits >= 1,
+    'payments are corrected and History keeps the change');
+  const repPaidDown = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Number(repPaidDown.summary.paid) === 250,
+    'report follows the lowered paid amount');
+  await rpc(`public.admin_set_outdoor_paid('${OUT1}', 600)`);
+  ov = await rpc('public.outdoor_overview()');
+  ok(Number(ov[0].paid) === 600,
+    'admin sets the paid amount back to the old total');
+
   await rpc(`public.admin_delete_record('outdoor_delivery', '${OUT_DEL1}', 'Entered in error')`);
   const repDel = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
-  ok(Number(repDel.summary.delivered) === 0 && Number(repDel.summary.paid) === 600 && repDel.entries.length === 3,
+  ok(Number(repDel.summary.delivered) === 0 && Number(repDel.summary.paid) === 600 && repDel.entries.length === 4,
     'deleted outdoor delivery leaves the report totals and entries');
   await rpc(`public.admin_restore_record(${await histId('outdoor_delivery', OUT_DEL1, 'delete')})`);
   const repRes = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
@@ -1075,6 +1113,7 @@ await asUser(CASH1, async () => {
   await expectError(`select public.admin_edit_sale(${j({ id: SALE1, items: [] })})`, /Only an admin/i, 'cashier cannot edit a sale');
   await expectError(`select public.admin_edit_stock_delivery(${j({ id: SALE1 })})`, /Only an admin/i, 'cashier cannot edit a stock delivery');
   await expectError(`select public.admin_edit_stock_entry(${j({ id: SALE1 })})`, /Only an admin/i, 'cashier cannot edit a stock entry');
+  await expectError(`select public.admin_set_outdoor_paid('${OUT1}', 100)`, /Only an admin/i, 'cashier cannot edit the outdoor paid amount');
   ok((await db.query(`select count(*)::int n from public.record_history`)).rows[0].n === 0,
     'History is read by the admin only (RLS)');
   await expectError(`insert into public.record_history (entity_type, entity_id, action) values ('shop', '${SHOP1}', 'edit')`,

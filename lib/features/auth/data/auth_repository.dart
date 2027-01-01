@@ -21,6 +21,49 @@ class AuthRepository {
     }
   }
 
+  /// Changes the password of the signed-in account. The current password is
+  /// checked first.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _client.auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null || email.isEmpty) {
+      throw const AuthFailure('Sign in again.');
+    }
+    if (currentPassword == newPassword) {
+      throw const ValidationFailure(
+        'The new password must be different from the current password.',
+      );
+    }
+    try {
+      await _client.auth.signInWithPassword(
+        email: email.trim().toLowerCase(),
+        password: currentPassword,
+      );
+    } catch (error, stack) {
+      final failure = mapError(error, stack);
+      if (failure.kind == FailureKind.auth &&
+          failure.message == 'Email or password is wrong.') {
+        throw AuthFailure('The current password is not correct.', cause: error);
+      }
+      throw failure;
+    }
+    try {
+      await _client.auth.updateUser(UserAttributes(password: newPassword));
+    } catch (error, stack) {
+      final failure = mapError(error, stack);
+      if (failure.kind == FailureKind.auth) {
+        throw AuthFailure(
+          'Could not change the password. Try again.',
+          cause: error,
+        );
+      }
+      throw failure;
+    }
+  }
+
   Future<void> signOut() async {
     try {
       await _client.auth.signOut();

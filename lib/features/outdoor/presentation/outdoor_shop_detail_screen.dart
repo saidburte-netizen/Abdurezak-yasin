@@ -58,6 +58,18 @@ class OutdoorShopDetailScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _editPaid(
+    BuildContext context,
+    WidgetRef ref,
+    OutdoorShopSummary shop,
+  ) async {
+    final message = await showOutdoorEditPaidDialog(context, ref, shop: shop);
+    if (message != null && context.mounted) {
+      _refresh(ref);
+      showAppSnackBar(context, message);
+    }
+  }
+
   Future<void> _editEntry(
     BuildContext context,
     WidgetRef ref,
@@ -246,6 +258,12 @@ class OutdoorShopDetailScreen extends ConsumerWidget {
                       onPressed: () => _addPayment(context, ref),
                       icon: const Icon(Icons.payments_outlined),
                       label: const Text('Add payment'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('outdoor_detail_edit_paid'),
+                      onPressed: () => _editPaid(context, ref, shop),
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit paid'),
                     ),
                     OutlinedButton.icon(
                       key: const Key('outdoor_detail_report'),

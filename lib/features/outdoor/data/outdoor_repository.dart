@@ -180,6 +180,31 @@ class OutdoorRepository {
     }
   }
 
+  /// Sets the total paid amount of one outdoor shop. The server adds a
+  /// payment when the amount goes up and corrects payments when it goes down.
+  Future<void> setPaid({
+    required String shopId,
+    required String amount,
+    required String method,
+    required String businessDate,
+    String? reference,
+  }) async {
+    try {
+      await _client.rpc(
+        'admin_set_outdoor_paid',
+        params: {
+          'p_shop_id': shopId,
+          'p_amount': amount,
+          'p_method': method,
+          'p_business_date': businessDate,
+          'p_reference': reference,
+        },
+      );
+    } catch (error, stack) {
+      throw mapError(error, stack);
+    }
+  }
+
   /// Sends one queued outdoor entry to the server. Safe to retry.
   Future<void> pushQueued(String kind, Map<String, dynamic> payload) async {
     switch (kind) {

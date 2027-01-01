@@ -64,6 +64,18 @@ class OutdoorShopsScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _editPaid(
+    BuildContext context,
+    WidgetRef ref,
+    OutdoorShopSummary shop,
+  ) async {
+    final message = await showOutdoorEditPaidDialog(context, ref, shop: shop);
+    if (message != null && context.mounted) {
+      _refresh(ref);
+      showAppSnackBar(context, message);
+    }
+  }
+
   Future<void> _deleteShop(
     BuildContext context,
     WidgetRef ref,
@@ -230,6 +242,7 @@ class OutdoorShopsScreen extends ConsumerWidget {
                                   showAppSnackBar(context, message);
                                 }
                               },
+                              onEditPaid: () => _editPaid(context, ref, shop),
                               onEdit: () => _editShop(context, ref, shop),
                               onDelete: () => _deleteShop(context, ref, shop),
                             );
@@ -301,6 +314,7 @@ class _OutdoorShopCard extends StatelessWidget {
     required this.onTap,
     required this.onDelivery,
     required this.onPayment,
+    required this.onEditPaid,
     required this.onEdit,
     required this.onDelete,
   });
@@ -309,6 +323,7 @@ class _OutdoorShopCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onDelivery;
   final VoidCallback onPayment;
+  final VoidCallback onEditPaid;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -409,6 +424,12 @@ class _OutdoorShopCard extends StatelessWidget {
                     onPressed: onPayment,
                     icon: const Icon(Icons.payments_outlined, size: 18),
                     label: const Text('Payment'),
+                  ),
+                  OutlinedButton.icon(
+                    key: Key('outdoor_shop_edit_paid_${shop.id}'),
+                    onPressed: onEditPaid,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Edit paid'),
                   ),
                 ],
               ),
