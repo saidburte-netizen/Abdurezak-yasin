@@ -7,6 +7,7 @@ import '../../../core/formatting/formatters.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
+import '../../../core/widgets/sales_shell.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/snackbar.dart';
 import '../data/outdoor_export.dart';
@@ -16,9 +17,14 @@ import '../domain/outdoor.dart';
 /// Outdoor shops report: day, week, month, year or custom range, per shop
 /// and all outdoor shops. Delivered, paid and balance owed. PDF and CSV.
 class OutdoorReportScreen extends ConsumerStatefulWidget {
-  const OutdoorReportScreen({super.key, this.initialShopId});
+  const OutdoorReportScreen({
+    super.key,
+    this.initialShopId,
+    this.salesMode = false,
+  });
 
   final String? initialShopId;
+  final bool salesMode;
 
   @override
   ConsumerState<OutdoorReportScreen> createState() =>
@@ -142,331 +148,341 @@ class _OutdoorReportScreenState extends ConsumerState<OutdoorReportScreen> {
         ? _shopId
         : null;
 
-    return AdminShell(
-      currentPath: '/admin/outdoor',
-      child: Padding(
-        padding: pagePadding(context),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            PageHeader(
-              title: 'Outdoor shops report',
-              subtitle:
-                  'Delivered, paid and balance owed for outside shops only. '
-                  'Branch sales and stock are never included.',
-              actions: [
-                OutlinedButton.icon(
-                  key: const Key('outdoor_report_csv'),
-                  onPressed: _exporting || !report.hasValue
-                      ? null
-                      : () => _exportCsv(report.requireValue),
-                  icon: const Icon(Icons.table_chart_outlined),
-                  label: const Text('CSV'),
+    final body = Padding(
+      padding: pagePadding(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PageHeader(
+            title: 'Outdoor shops report',
+            subtitle:
+                'Delivered, paid and balance owed for outside shops only. '
+                'Branch sales and stock are never included.',
+            actions: [
+              OutlinedButton.icon(
+                key: const Key('outdoor_report_csv'),
+                onPressed: _exporting || !report.hasValue
+                    ? null
+                    : () => _exportCsv(report.requireValue),
+                icon: const Icon(Icons.table_chart_outlined),
+                label: const Text('CSV'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('outdoor_report_pdf'),
+                onPressed: _exporting || !report.hasValue
+                    ? null
+                    : () => _exportPdf(report.requireValue),
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('PDF'),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final option in const [
+                ('day', 'Day'),
+                ('week', 'Week'),
+                ('month', 'Month'),
+                ('year', 'Year'),
+                ('custom', 'Custom'),
+              ])
+                ChoiceChip(
+                  key: Key('outdoor_report_period_${option.$1}'),
+                  label: Text(option.$2),
+                  selected: _period == option.$1,
+                  onSelected: (_) {
+                    if (option.$1 == 'custom') {
+                      _pickCustom();
+                    } else {
+                      setState(() => _period = option.$1);
+                    }
+                  },
                 ),
-                OutlinedButton.icon(
-                  key: const Key('outdoor_report_pdf'),
-                  onPressed: _exporting || !report.hasValue
-                      ? null
-                      : () => _exportPdf(report.requireValue),
-                  icon: const Icon(Icons.picture_as_pdf_outlined),
-                  label: const Text('PDF'),
+              if (_period != 'custom') ...[
+                IconButton(
+                  tooltip: 'Previous',
+                  onPressed: () => setState(() {
+                    _anchor = _period == 'year'
+                        ? DateTime(_anchor.year - 1, 1, 1)
+                        : _period == 'month'
+                        ? DateTime(_anchor.year, _anchor.month - 1, 1)
+                        : _anchor.subtract(const Duration(days: 1));
+                  }),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text(Formatters.dateOnly(_anchor)),
+                IconButton(
+                  tooltip: 'Next',
+                  onPressed: () => setState(() {
+                    _anchor = _period == 'year'
+                        ? DateTime(_anchor.year + 1, 1, 1)
+                        : _period == 'month'
+                        ? DateTime(_anchor.year, _anchor.month + 1, 1)
+                        : _anchor.add(const Duration(days: 1));
+                  }),
+                  icon: const Icon(Icons.chevron_right),
                 ),
               ],
-            ),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final option in const [
-                  ('day', 'Day'),
-                  ('week', 'Week'),
-                  ('month', 'Month'),
-                  ('year', 'Year'),
-                  ('custom', 'Custom'),
-                ])
-                  ChoiceChip(
-                    key: Key('outdoor_report_period_${option.$1}'),
-                    label: Text(option.$2),
-                    selected: _period == option.$1,
-                    onSelected: (_) {
-                      if (option.$1 == 'custom') {
-                        _pickCustom();
-                      } else {
-                        setState(() => _period = option.$1);
-                      }
-                    },
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 220,
+                child: DropdownButtonFormField<String?>(
+                  key: ValueKey('outdoor_report_shop_$selectedShop'),
+                  initialValue: selectedShop,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Shop',
+                    isDense: true,
                   ),
-                if (_period != 'custom') ...[
-                  IconButton(
-                    tooltip: 'Previous',
-                    onPressed: () => setState(() {
-                      _anchor = _period == 'year'
-                          ? DateTime(_anchor.year - 1, 1, 1)
-                          : _period == 'month'
-                          ? DateTime(_anchor.year, _anchor.month - 1, 1)
-                          : _anchor.subtract(const Duration(days: 1));
-                    }),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Text(Formatters.dateOnly(_anchor)),
-                  IconButton(
-                    tooltip: 'Next',
-                    onPressed: () => setState(() {
-                      _anchor = _period == 'year'
-                          ? DateTime(_anchor.year + 1, 1, 1)
-                          : _period == 'month'
-                          ? DateTime(_anchor.year, _anchor.month + 1, 1)
-                          : _anchor.add(const Duration(days: 1));
-                    }),
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 220,
-                  child: DropdownButtonFormField<String?>(
-                    key: ValueKey('outdoor_report_shop_$selectedShop'),
-                    initialValue: selectedShop,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Shop',
-                      isDense: true,
+                  items: shopItems,
+                  onChanged: (v) => setState(() => _shopId = v),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${Formatters.isoDate(range.from)} to '
+            '${Formatters.isoDate(range.to)}',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: AsyncValueView<OutdoorReport>(
+              value: report,
+              onRetry: () => ref.invalidate(outdoorReportProvider(filter)),
+              builder: (context, data) {
+                final s = data.summary;
+                return ListView(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  children: [
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        _ReportTile(
+                          keyName: 'outdoor_report_delivered',
+                          label: 'Delivered in this period',
+                          value: Formatters.money(s.delivered),
+                          color: AppColors.primary,
+                        ),
+                        _ReportTile(
+                          keyName: 'outdoor_report_paid',
+                          label: 'Paid in this period',
+                          value: Formatters.money(s.paid),
+                          color: AppColors.accent,
+                        ),
+                        _ReportTile(
+                          keyName: 'outdoor_report_owed',
+                          label: 'Balance owed',
+                          value: Formatters.money(s.balanceOwed),
+                          color: AppColors.danger,
+                        ),
+                        _ReportTile(
+                          keyName: 'outdoor_report_advance',
+                          label: 'Advance payments',
+                          value: Formatters.money(s.advance),
+                          color: AppColors.success,
+                        ),
+                      ],
                     ),
-                    items: shopItems,
-                    onChanged: (v) => setState(() => _shopId = v),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${Formatters.isoDate(range.from)} to '
-              '${Formatters.isoDate(range.to)}',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textMuted),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              child: AsyncValueView<OutdoorReport>(
-                value: report,
-                onRetry: () => ref.invalidate(outdoorReportProvider(filter)),
-                builder: (context, data) {
-                  final s = data.summary;
-                  return ListView(
-                    padding: const EdgeInsets.only(bottom: 24),
-                    children: [
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          _ReportTile(
-                            keyName: 'outdoor_report_delivered',
-                            label: 'Delivered in this period',
-                            value: Formatters.money(s.delivered),
-                            color: AppColors.primary,
-                          ),
-                          _ReportTile(
-                            keyName: 'outdoor_report_paid',
-                            label: 'Paid in this period',
-                            value: Formatters.money(s.paid),
-                            color: AppColors.accent,
-                          ),
-                          _ReportTile(
-                            keyName: 'outdoor_report_owed',
-                            label: 'Balance owed',
-                            value: Formatters.money(s.balanceOwed),
-                            color: AppColors.danger,
-                          ),
-                          _ReportTile(
-                            keyName: 'outdoor_report_advance',
-                            label: 'Advance payments',
-                            value: Formatters.money(s.advance),
-                            color: AppColors.success,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                'Per shop',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 8),
-                              if (data.byShop.isEmpty)
-                                const Text('No outdoor shops for this range.')
-                              else
-                                for (final shop in data.byShop)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 6,
-                                    ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                shop.name,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                ),
+                    const SizedBox(height: 14),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Per shop',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            if (data.byShop.isEmpty)
+                              const Text('No outdoor shops for this range.')
+                            else
+                              for (final shop in data.byShop)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              shop.name,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
                                               ),
+                                            ),
+                                            Text(
+                                              'Delivered '
+                                              '${Formatters.money(shop.delivered)}'
+                                              '  •  Paid '
+                                              '${Formatters.money(shop.paid)}',
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                color: AppColors.textMuted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        shop.advance > 0
+                                            ? 'Advance '
+                                                  '${Formatters.money(shop.advance)}'
+                                            : 'Owes '
+                                                  '${Formatters.money(shop.balanceOwed)}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Deliveries and payments',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 6),
+                            if (data.entries.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: Text(
+                                  'No outdoor deliveries or payments for '
+                                  'this period.',
+                                ),
+                              )
+                            else
+                              for (final e in data.entries)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '${Formatters.dateOnly(e.businessDate)}'
+                                              '  •  ${e.shopName}'
+                                              '  •  ${e.isDelivery ? 'Delivery' : 'Payment'}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            if (e.items.isNotEmpty)
+                                              for (final item in e.items)
+                                                Text(
+                                                  '${item.priceTag}  •  '
+                                                  '${Formatters.quantity(item.quantity)} ${item.unit}'
+                                                  '  x  ${Formatters.money(item.unitPrice)}'
+                                                  '  =  ${Formatters.money(item.lineTotal)}',
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                  ),
+                                                )
+                                            else
                                               Text(
-                                                'Delivered '
-                                                '${Formatters.money(shop.delivered)}'
-                                                '  •  Paid '
-                                                '${Formatters.money(shop.paid)}',
+                                                e.description,
                                                 style: const TextStyle(
                                                   fontSize: 12.5,
                                                   color: AppColors.textMuted,
                                                 ),
                                               ),
-                                            ],
-                                          ),
-                                        ),
-                                        Text(
-                                          shop.advance > 0
-                                              ? 'Advance '
-                                                    '${Formatters.money(shop.advance)}'
-                                              : 'Owes '
-                                                    '${Formatters.money(shop.balanceOwed)}',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                'Deliveries and payments',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 6),
-                              if (data.entries.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 8),
-                                  child: Text(
-                                    'No outdoor deliveries or payments for '
-                                    'this period.',
-                                  ),
-                                )
-                              else
-                                for (final e in data.entries)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 6,
-                                    ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
+                                            if ((e.place ?? '')
+                                                .trim()
+                                                .isNotEmpty)
                                               Text(
-                                                '${Formatters.dateOnly(e.businessDate)}'
-                                                '  •  ${e.shopName}'
-                                                '  •  ${e.isDelivery ? 'Delivery' : 'Payment'}',
+                                                'Place: ${e.place!.trim()}',
                                                 style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 12.5,
+                                                  color: AppColors.textMuted,
                                                 ),
                                               ),
-                                              if (e.items.isNotEmpty)
-                                                for (final item in e.items)
-                                                  Text(
-                                                    '${item.priceTag}  •  '
-                                                    '${Formatters.quantity(item.quantity)} ${item.unit}'
-                                                    '  x  ${Formatters.money(item.unitPrice)}'
-                                                    '  =  ${Formatters.money(item.lineTotal)}',
-                                                    style: const TextStyle(
-                                                      fontSize: 12.5,
-                                                    ),
-                                                  )
-                                              else
-                                                Text(
-                                                  e.description,
-                                                  style: const TextStyle(
-                                                    fontSize: 12.5,
-                                                    color: AppColors.textMuted,
-                                                  ),
+                                            if ((e.createdByName ?? '')
+                                                .trim()
+                                                .isNotEmpty)
+                                              Text(
+                                                'Added by ${e.createdByName!.trim()}',
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  color: AppColors.textMuted,
                                                 ),
-                                              if ((e.place ?? '')
-                                                  .trim()
-                                                  .isNotEmpty)
-                                                Text(
-                                                  'Place: ${e.place!.trim()}',
-                                                  style: const TextStyle(
-                                                    fontSize: 12.5,
-                                                    color: AppColors.textMuted,
-                                                  ),
-                                                ),
-                                              if (e.method != null ||
-                                                  (e.reference ?? '')
+                                              ),
+                                            if (e.method != null ||
+                                                (e.reference ?? '')
+                                                    .trim()
+                                                    .isNotEmpty)
+                                              Text(
+                                                [
+                                                  if (e.method != null)
+                                                    e.method!.label,
+                                                  if ((e.reference ?? '')
                                                       .trim()
                                                       .isNotEmpty)
-                                                Text(
-                                                  [
-                                                    if (e.method != null)
-                                                      e.method!.label,
-                                                    if ((e.reference ?? '')
-                                                        .trim()
-                                                        .isNotEmpty)
-                                                      e.reference!.trim(),
-                                                  ].join('  •  '),
-                                                  style: const TextStyle(
-                                                    fontSize: 12.5,
-                                                    color: AppColors.textMuted,
-                                                  ),
+                                                    e.reference!.trim(),
+                                                ].join('  •  '),
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  color: AppColors.textMuted,
                                                 ),
-                                            ],
-                                          ),
+                                              ),
+                                          ],
                                         ),
-                                        Text(
-                                          '${e.isDelivery ? '+' : '-'}'
-                                          '${Formatters.money(e.amount)}',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                          ),
+                                      ),
+                                      Text(
+                                        '${e.isDelivery ? '+' : '-'}'
+                                        '${Formatters.money(e.amount)}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                            ],
-                          ),
+                                ),
+                          ],
                         ),
                       ),
-                    ],
-                  );
-                },
-              ),
+                    ),
+                  ],
+                );
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+    return widget.salesMode
+        ? SalesShell(currentPath: '/sales', child: body)
+        : AdminShell(currentPath: '/admin/outdoor', child: body);
   }
 }
 

@@ -1,14 +1,16 @@
-// Admin only: create a cashier account (email, password, shop, permissions).
+// Admin only: create a cashier or sales person account (email, password,
+// shop, permissions).
 //
 // This function is one file on purpose. It has no import from _shared, so it
 // can be pasted and deployed in the Supabase dashboard editor.
 //
 // POST body:
 // {
+//   "role": "cashier" | "sales_person",   // default "cashier"
 //   "full_name": "Sara Bekele",
 //   "email": "sara@example.com",
 //   "password": "at-least-8-chars",
-//   "shop_id": "<uuid>",
+//   "shop_id": "<uuid>",                  // cashier only
 //   "can_discount": false,
 //   "can_reprint": true,
 //   "can_fill_stock": true
@@ -129,6 +131,9 @@ async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   }
 }
 
+const PROFILE_COLUMNS =
+  "id, email, full_name, role, shop_id, can_discount, can_reprint, can_fill_stock, is_active";
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -144,34 +149,45 @@ Deno.serve(async (req) => {
     const body = await readJson(req);
     if (!body) return fail("Invalid request body.");
 
+    const role = body.role ?? "cashier";
+    if (role !== "cashier" && role !== "sales_person") {
+      return fail("Choose cashier or sales person.");
+    }
+    const isCashier = role === "cashier";
+
     const fullName = body.full_name;
     const email = body.email;
     const password = body.password;
-    const shopId = body.shop_id;
-    const canDiscount = body.can_discount ?? false;
-    const canReprint = body.can_reprint ?? false;
-    const canFillStock = body.can_fill_stock ?? false;
+    const rawShopId = body.shop_id;
+    const shopId = isCashier ? rawShopId : null;
+    const canDiscount = isCashier ? (body.can_discount ?? false) : false;
+    const canReprint = isCashier ? (body.can_reprint ?? false) : false;
+    const canFillStock = isCashier ? (body.can_fill_stock ?? false) : false;
 
-    if (!isNonEmptyName(fullName)) return fail("Enter the cashier's full name.");
+    if (!isNonEmptyName(fullName)) return fail("Enter the full name.");
     if (!isValidEmail(email)) return fail("Enter a valid email address.");
     if (!isValidPassword(password)) {
       return fail("The password must be 8 to 72 characters long.");
     }
-    if (!isUuid(shopId)) return fail("Choose a shop for this cashier.");
+    if (isCashier && !isUuid(shopId)) return fail("Choose a shop.");
     if (!isBool(canDiscount) || !isBool(canReprint) || !isBool(canFillStock)) {
       return fail("Permissions must be true or false.");
     }
 
     const admin = serviceClient();
 
-    const { data: shop, error: shopError } = await admin
-      .from("shops")
-      .select("id, name, is_active")
-      .eq("id", shopId)
-      .maybeSingle();
-    if (shopError) return fail("Could not check the shop.", 500);
-    if (!shop || !shop.is_active) {
-      return fail("This shop does not exist or is disabled.");
+    let shopName: string | null = null;
+    if (isCashier) {
+      const { data: shop, error: shopError } = await admin
+        .from("shops")
+        .select("id, name, is_active")
+        .eq("id", shopId)
+        .maybeSingle();
+      if (shopError) return fail("Could not check the shop.", 500);
+      if (!shop || !shop.is_active) {
+        return fail("This shop does not exist or is disabled.");
+      }
+      shopName = shop.name;
     }
 
     const cleanEmail = email.trim().toLowerCase();
@@ -182,7 +198,11 @@ Deno.serve(async (req) => {
         email: cleanEmail,
         password: password,
         email_confirm: true,
-        user_metadata: { full_name: cleanName, shop_id: shopId },
+        user_metadata: {
+          full_name: cleanName,
+          shop_id: shopId,
+          role: role,
+        },
       });
 
     if (createError || !created.user) {
@@ -191,7 +211,7 @@ Deno.serve(async (req) => {
         createError?.status === 422 ||
         /already|exists|registered/i.test(message)
       ) {
-        // A deleted cashier can get the account back with the same email.
+        // A deleted account can get the login back with the same email.
         const { data: oldProfile } = await admin
           .from("profiles")
           .select("id, deleted_at")
@@ -202,12 +222,16 @@ Deno.serve(async (req) => {
             .updateUserById(oldProfile.id, {
               password: password,
               email_confirm: true,
-              user_metadata: { full_name: cleanName, shop_id: shopId },
+              user_metadata: {
+                full_name: cleanName,
+                shop_id: shopId,
+                role: role,
+              },
               ban_duration: "none",
             });
           if (restoreAuthError) {
             return fail(
-              "Could not restore the deleted cashier account. Try again.",
+              "Could not restore the deleted account. Try again.",
               500,
             );
           }
@@ -216,7 +240,7 @@ Deno.serve(async (req) => {
             .update({
               full_name: cleanName,
               email: cleanEmail,
-              role: "cashier",
+              role: role,
               shop_id: shopId,
               can_discount: canDiscount,
               can_reprint: canReprint,
@@ -227,12 +251,10 @@ Deno.serve(async (req) => {
               delete_reason: null,
             })
             .eq("id", oldProfile.id)
-            .select(
-              "id, email, full_name, role, shop_id, can_discount, can_reprint, can_fill_stock, is_active",
-            )
+            .select(PROFILE_COLUMNS)
             .single();
           if (profileError || !profile) {
-            return fail("Could not save the cashier profile. Try again.", 500);
+            return fail("Could not save the profile. Try again.", 500);
           }
           await admin.from("audit_log").insert({
             actor_id: auth.caller.id,
@@ -242,11 +264,12 @@ Deno.serve(async (req) => {
             details: {
               email: cleanEmail,
               full_name: cleanName,
+              role: role,
               shop_id: shopId,
-              shop_name: shop.name,
+              shop_name: shopName,
             },
           });
-          return json({ cashier: profile }, 201);
+          return json({ cashier: profile, profile: profile }, 201);
         }
         return fail("An account with this email already exists.", 409);
       }
@@ -261,7 +284,7 @@ Deno.serve(async (req) => {
       .update({
         full_name: cleanName,
         email: cleanEmail,
-        role: "cashier",
+        role: role,
         shop_id: shopId,
         can_discount: canDiscount,
         can_reprint: canReprint,
@@ -269,32 +292,33 @@ Deno.serve(async (req) => {
         is_active: true,
       })
       .eq("id", userId)
-      .select("id, email, full_name, role, shop_id, can_discount, can_reprint, can_fill_stock, is_active")
+      .select(PROFILE_COLUMNS)
       .single();
 
     if (profileError || !profile) {
       // Roll back so no account is left without a profile.
       await admin.auth.admin.deleteUser(userId);
-      return fail("Could not save the cashier profile. Try again.", 500);
+      return fail("Could not save the profile. Try again.", 500);
     }
 
     await admin.from("audit_log").insert({
       actor_id: auth.caller.id,
-      action: "cashier.create",
+      action: isCashier ? "cashier.create" : "sales_person.create",
       entity_type: "profile",
       entity_id: userId,
       details: {
         email: cleanEmail,
         full_name: cleanName,
+        role: role,
         shop_id: shopId,
-        shop_name: shop.name,
+        shop_name: shopName,
         can_discount: canDiscount,
         can_reprint: canReprint,
         can_fill_stock: canFillStock,
       },
     });
 
-    return json({ cashier: profile }, 201);
+    return json({ cashier: profile, profile: profile }, 201);
   } catch (error) {
     console.error("admin-create-cashier failed", error);
     return fail("Something went wrong. Try again.", 500);

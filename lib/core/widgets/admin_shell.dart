@@ -73,6 +73,12 @@ const List<_Destination> _railDestinations = [
     '/admin/cashiers',
   ),
   _Destination(
+    'Sales persons',
+    Icons.badge_outlined,
+    Icons.badge,
+    '/admin/sales-persons',
+  ),
+  _Destination(
     'Day stock',
     Icons.inventory_2_outlined,
     Icons.inventory_2,
@@ -165,6 +171,12 @@ class AdminShell extends ConsumerWidget {
           subtitle: 'Create accounts, shops and permissions',
           icon: Icons.people_outline,
           onTap: () => context.go('/admin/cashiers'),
+        ),
+        MoreItem(
+          label: 'Sales persons',
+          subtitle: 'Outdoor accounts, activity and details',
+          icon: Icons.badge_outlined,
+          onTap: () => context.go('/admin/sales-persons'),
         ),
         MoreItem(
           label: 'Day stock',

@@ -1440,6 +1440,116 @@ await asUser(ADMIN, async () => {
   ok(adminDel.rows.length === 1, 'admin can delete a payment photo file');
 });
 
+// Sales person role: outdoor interface and receipts only ---------------------
+const SP1 = 'f5000000-0000-4000-8000-000000000001';
+const OUT_DEL_SP = 'f5000000-0000-4000-8000-000000000002';
+const OUT_PAY_SP = 'f5000000-0000-4000-8000-000000000003';
+await db.exec(`insert into auth.users (id, email) values ('${SP1}', 'dawit@alfiya.et')`);
+await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false); select set_config('request.jwt.claim.role', '', false); set role service_role; update public.profiles set role='sales_person', full_name='Dawit Sales' where id='${SP1}'; reset role;`);
+await asUser(SP1, async () => {
+  ok((await db.query(`select count(*)::int n from public.outdoor_shops`)).rows[0].n >= 1,
+    'sales person reads outdoor shops');
+  ok((await db.query(`select count(*)::int n from public.outdoor_deliveries`)).rows[0].n >= 1,
+    'sales person reads outdoor deliveries');
+  ok((await db.query(`select count(*)::int n from public.outdoor_payments`)).rows[0].n >= 1,
+    'sales person reads outdoor payments');
+  ok((await db.query(`select count(*)::int n from public.sales`)).rows[0].n >= 1,
+    'sales person reads branch receipts');
+  ok((await db.query(`select count(*)::int n from public.sale_items`)).rows[0].n >= 1,
+    'sales person reads receipt lines');
+  ok((await db.query(`select count(*)::int n from public.categories`)).rows[0].n >= 1,
+    'sales person reads active categories for outdoor deliveries');
+  ok((await db.query(`select count(*)::int n from public.products`)).rows[0].n >= 1,
+    'sales person reads active price tags for outdoor deliveries');
+  ok((await db.query(`select id from public.profiles`)).rows.length === 1,
+    'sales person reads only own profile');
+  ok((await db.query(`select * from public.money_entries`)).rows.length === 0,
+    'sales person cannot read money entries');
+  ok((await db.query(`select * from public.audit_log`)).rows.length === 0,
+    'sales person cannot read the audit log');
+  ok((await db.query(`select * from public.record_history`)).rows.length === 0,
+    'sales person cannot read History');
+  await expectError(`insert into public.outdoor_deliveries (id, shop_id, business_date, total) values (gen_random_uuid(), '${OUT1}', current_date, 5)`,
+    /row-level security|permission denied/i, 'sales person cannot write outdoor tables directly');
+  await expectError(`select public.save_outdoor_shop(${j({ id: 'f5000000-0000-4000-8000-000000000009', name: 'Hack' })})`,
+    /Only an admin/i, 'sales person cannot add an outdoor shop');
+  await expectError(`select public.admin_save_record('outdoor_payment', ${j({ id: OUT_PAY1, amount: '1.00' })})`,
+    /Only an admin/i, 'sales person cannot edit an outdoor record');
+  await expectError(`select public.admin_delete_record('outdoor_payment', '${OUT_PAY1}', 'Not allowed')`,
+    /Only an admin/i, 'sales person cannot delete an outdoor record');
+  await expectError(`select public.admin_set_outdoor_paid('${OUT1}', 100)`,
+    /Only an admin/i, 'sales person cannot edit the paid amount');
+  await expectError(`select public.sales_person_activity('${SP1}')`,
+    /Only an admin/i, 'sales person cannot read the activity report');
+
+  const ov = await rpc('public.outdoor_overview()');
+  ok(ov.length >= 1, 'sales person can open the outdoor overview');
+  const st = await rpc(`public.outdoor_statement('${OUT1}')`);
+  ok(st.entries.length >= 1, 'sales person can open an outdoor statement');
+  const rep = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}')`);
+  ok(Array.isArray(rep.entries), 'sales person can open the outdoor report');
+
+  const del = await rpc(`public.save_outdoor_delivery(${j({ id: OUT_DEL_SP, shop_id: OUT1, business_date: ADDIS_TODAY, place: 'Sales place', note: 'By sales person', items: [{ category_name: 'Bread', product_id: PROD1, price_tag: 'White bread', unit: 'loaf', quantity: '3', unit_price: '18.00' }] })})`);
+  ok(del.already_exists === false && Number(del.delivery.total) === 54 && del.delivery.created_by === SP1,
+    'sales person adds an outdoor delivery and it keeps their id');
+  const pay = await rpc(`public.save_outdoor_payment(${j({ id: OUT_PAY_SP, shop_id: OUT1, business_date: ADDIS_TODAY, amount: '40.00', method: 'cash', reference: 'Collected' })})`);
+  ok(pay.already_exists === false && Number(pay.amount) === 40 && pay.created_by === SP1,
+    'sales person adds an outdoor payment and it keeps their id');
+  const st2 = await rpc(`public.outdoor_statement('${OUT1}')`);
+  const stEntry = st2.entries.find((e) => e.id === OUT_DEL_SP);
+  ok(stEntry && stEntry.created_by === SP1 && stEntry.created_by_name === 'Dawit Sales' && stEntry.place === 'Sales place',
+    'outdoor statement shows who added the delivery');
+  const rep2 = await rpc(`public.outdoor_report('${ADDIS_TODAY}', '${ADDIS_TODAY}', '${OUT1}')`);
+  const repEntry = rep2.entries.find((e) => e.id === OUT_PAY_SP);
+  ok(repEntry && repEntry.created_by === SP1 && repEntry.created_by_name === 'Dawit Sales',
+    'outdoor report shows who added the payment');
+
+  await db.query(`select public.log_login()`);
+  ok(true, 'sales person login is recorded');
+});
+await asUser(ADMIN, async () => {
+  const act = await rpc(`public.sales_person_activity('${SP1}')`);
+  ok(act.profile.full_name === 'Dawit Sales' && act.profile.role === 'sales_person',
+    'admin activity report returns the sales person profile');
+  ok(Number(act.summary.delivered) === 54 && Number(act.summary.paid) === 40 &&
+     Number(act.summary.delivery_count) === 1 && Number(act.summary.payment_count) === 1,
+    'admin sees the sales person delivery and payment totals');
+  ok(act.deliveries.length === 1 && act.deliveries[0].shop_name === 'Kera Mini Market' &&
+     act.deliveries[0].items.length === 1 && act.deliveries[0].items[0].price_tag === 'White bread' && act.deliveries[0].place === 'Sales place',
+    'admin activity report keeps delivery shop, place and product lines');
+  ok(act.payments.length === 1 && act.payments[0].method === 'cash' && act.payments[0].reference === 'Collected',
+    'admin activity report lists payments');
+  ok(Number(act.summary.logins_count) >= 1 && act.logins.length >= 1,
+    'admin sees when the sales person signed in');
+  ok(act.actions.some((a) => a.action === 'outdoor.delivery_created') &&
+     act.actions.some((a) => a.action === 'outdoor.payment_created'),
+    'admin sees the outdoor actions of the sales person');
+
+  await expectError(`select public.admin_delete_sales_person('${SP1}', 'x')`,
+    /3 to 300/i, 'sales person delete needs a reason');
+  await rpc(`public.admin_delete_sales_person('${SP1}', 'Left the company')`);
+  const row = (await db.query(`select is_active, deleted_at, delete_reason from public.profiles where id='${SP1}'`)).rows[0];
+  ok(row.deleted_at !== null && row.is_active === false && row.delete_reason === 'Left the company',
+    'deleting a sales person disables the account and is a soft delete');
+  const delHistId = await histId('cashier', SP1, 'delete');
+  const spHist = await histRow(delHistId);
+  ok(spHist.old_values.role === 'sales_person' && spHist.actor_id === ADMIN,
+    'deleted sales person stays in History with role and who');
+  await asUser(SP1, async () => {
+    ok((await db.query(`select count(*)::int n from public.profiles where id='${SP1}'`)).rows[0].n === 0,
+      'deleted sales person cannot read their profile');
+    await expectError(`select public.outdoor_overview()`, /Only an admin/i,
+      'deleted sales person cannot use the outdoor interface');
+    ok((await db.query(`select count(*)::int n from public.sales`)).rows[0].n === 0,
+      'deleted sales person cannot read receipts');
+  });
+  await rpc(`public.admin_restore_record(${delHistId})`);
+  await asUser(SP1, async () => {
+    ok((await db.query(`select count(*)::int n from public.profiles where id='${SP1}'`)).rows[0].n === 1,
+      'restored sales person can use their account again');
+  });
+});
+
 // History is admin-read and RLS is on for every table.
 await asUser(ADMIN, async () => {
   const rows = await db.query(`select entity_type, action from public.record_history`);

@@ -9,6 +9,7 @@ import '../../../core/formatting/formatters.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
+import '../../../core/widgets/sales_shell.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/record_menu.dart';
 import '../../../core/widgets/snackbar.dart';
@@ -24,9 +25,16 @@ import 'outdoor_dialogs.dart';
 /// running balance, add buttons, printable delivery slip and statement, and
 /// PDF / CSV export.
 class OutdoorShopDetailScreen extends ConsumerWidget {
-  const OutdoorShopDetailScreen({super.key, required this.shopId});
+  const OutdoorShopDetailScreen({
+    super.key,
+    required this.shopId,
+    this.salesMode = false,
+  });
 
   final String shopId;
+
+  /// Sales person mode: can add deliveries and payments only.
+  final bool salesMode;
 
   void _refresh(WidgetRef ref) {
     ref.invalidate(outdoorStatementProvider(shopId));
@@ -222,144 +230,149 @@ class OutdoorShopDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final statementAsync = ref.watch(outdoorStatementProvider(shopId));
-    return AdminShell(
-      currentPath: '/admin/outdoor',
-      child: Padding(
-        padding: pagePadding(context),
-        child: AsyncValueView<OutdoorStatement>(
-          value: statementAsync,
-          onRetry: () => ref.invalidate(outdoorStatementProvider(shopId)),
-          builder: (context, statement) {
-            final shop = statement.shop;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PageHeader(
-                  title: shop.name,
-                  subtitle: [
-                    if ((shop.ownerContact ?? '').trim().isNotEmpty)
-                      'Contact: ${shop.ownerContact!.trim()}',
-                    if ((shop.phone ?? '').trim().isNotEmpty)
-                      shop.phone!.trim(),
-                    if ((shop.address ?? '').trim().isNotEmpty)
-                      shop.address!.trim(),
-                    if ((shop.notes ?? '').trim().isNotEmpty)
-                      'Notes: ${shop.notes!.trim()}',
-                  ].join('  •  '),
-                  actions: [
-                    FilledButton.icon(
-                      key: const Key('outdoor_detail_add_delivery'),
-                      onPressed: () => _addDelivery(context, ref),
-                      icon: const Icon(Icons.local_shipping_outlined),
-                      label: const Text('Add delivery'),
-                    ),
-                    FilledButton.icon(
-                      key: const Key('outdoor_detail_add_payment'),
-                      onPressed: () => _addPayment(context, ref),
-                      icon: const Icon(Icons.payments_outlined),
-                      label: const Text('Add payment'),
-                    ),
+    final basePath = salesMode ? '/sales' : '/admin/outdoor';
+    final body = Padding(
+      padding: pagePadding(context),
+      child: AsyncValueView<OutdoorStatement>(
+        value: statementAsync,
+        onRetry: () => ref.invalidate(outdoorStatementProvider(shopId)),
+        builder: (context, statement) {
+          final shop = statement.shop;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeader(
+                title: shop.name,
+                subtitle: [
+                  if ((shop.ownerContact ?? '').trim().isNotEmpty)
+                    'Contact: ${shop.ownerContact!.trim()}',
+                  if ((shop.phone ?? '').trim().isNotEmpty) shop.phone!.trim(),
+                  if ((shop.address ?? '').trim().isNotEmpty)
+                    shop.address!.trim(),
+                  if ((shop.notes ?? '').trim().isNotEmpty)
+                    'Notes: ${shop.notes!.trim()}',
+                ].join('  •  '),
+                actions: [
+                  FilledButton.icon(
+                    key: const Key('outdoor_detail_add_delivery'),
+                    onPressed: () => _addDelivery(context, ref),
+                    icon: const Icon(Icons.local_shipping_outlined),
+                    label: const Text('Add delivery'),
+                  ),
+                  FilledButton.icon(
+                    key: const Key('outdoor_detail_add_payment'),
+                    onPressed: () => _addPayment(context, ref),
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text('Add payment'),
+                  ),
+                  if (!salesMode)
                     OutlinedButton.icon(
                       key: const Key('outdoor_detail_edit_paid'),
                       onPressed: () => _editPaid(context, ref, shop),
                       icon: const Icon(Icons.edit_outlined),
                       label: const Text('Edit paid'),
                     ),
-                    OutlinedButton.icon(
-                      key: const Key('outdoor_detail_report'),
-                      onPressed: () => context.push(
-                        '/admin/outdoor/report?shop=${Uri.encodeQueryComponent(shop.id)}',
-                      ),
-                      icon: const Icon(Icons.bar_chart_outlined),
-                      label: const Text('Report'),
+                  OutlinedButton.icon(
+                    key: const Key('outdoor_detail_report'),
+                    onPressed: () => context.push(
+                      '$basePath/report?shop=${Uri.encodeQueryComponent(shop.id)}',
                     ),
-                    OutlinedButton.icon(
-                      key: const Key('outdoor_detail_print_statement'),
-                      onPressed: () => _printStatement(context, statement),
-                      icon: const Icon(Icons.print_outlined),
-                      label: const Text('Print statement'),
+                    icon: const Icon(Icons.bar_chart_outlined),
+                    label: const Text('Report'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('outdoor_detail_print_statement'),
+                    onPressed: () => _printStatement(context, statement),
+                    icon: const Icon(Icons.print_outlined),
+                    label: const Text('Print statement'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _shareStatementPdf(context, statement),
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: const Text('PDF'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _saveStatementCsv(context, statement),
+                    icon: const Icon(Icons.table_chart_outlined),
+                    label: const Text('CSV'),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _SummaryTile(
+                    label: 'Opening balance',
+                    value: Formatters.money(statement.openingBalance),
+                  ),
+                  _SummaryTile(
+                    label: 'Delivered',
+                    value: Formatters.money(statement.delivered),
+                  ),
+                  _SummaryTile(
+                    label: 'Paid',
+                    value: Formatters.money(statement.paid),
+                  ),
+                  _SummaryTile(
+                    label: statement.advance > 0
+                        ? 'Advance payment'
+                        : 'Balance owed',
+                    value: Formatters.money(
+                      statement.advance > 0
+                          ? statement.advance
+                          : statement.balanceOwed,
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () => _shareStatementPdf(context, statement),
-                      icon: const Icon(Icons.picture_as_pdf_outlined),
-                      label: const Text('PDF'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => _saveStatementCsv(context, statement),
-                      icon: const Icon(Icons.table_chart_outlined),
-                      label: const Text('CSV'),
-                    ),
-                  ],
-                ),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    _SummaryTile(
-                      label: 'Opening balance',
-                      value: Formatters.money(statement.openingBalance),
-                    ),
-                    _SummaryTile(
-                      label: 'Delivered',
-                      value: Formatters.money(statement.delivered),
-                    ),
-                    _SummaryTile(
-                      label: 'Paid',
-                      value: Formatters.money(statement.paid),
-                    ),
-                    _SummaryTile(
-                      label: statement.advance > 0
-                          ? 'Advance payment'
-                          : 'Balance owed',
-                      value: Formatters.money(
-                        statement.advance > 0
-                            ? statement.advance
-                            : statement.balanceOwed,
-                      ),
-                      color: statement.advance > 0
-                          ? AppColors.success
-                          : AppColors.danger,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: statement.entries.isEmpty
-                      ? EmptyView(
-                          icon: Icons.receipt_long_outlined,
-                          title: 'No entries yet',
-                          message:
-                              'Add a delivery or a payment to start the '
-                              'statement.',
-                          action: FilledButton.icon(
-                            onPressed: () => _addDelivery(context, ref),
-                            icon: const Icon(Icons.add),
-                            label: const Text('Add delivery'),
-                          ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.only(bottom: 24),
-                          itemCount: statement.entries.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (context, index) {
-                            final entry = statement.entries[index];
-                            return _EntryCard(
-                              entry: entry,
-                              onPrintSlip: entry.isDelivery
-                                  ? () => _printSlip(context, ref, shop, entry)
-                                  : null,
-                              onEdit: () => _editEntry(context, ref, entry),
-                              onDelete: () => _deleteEntry(context, ref, entry),
-                            );
-                          },
+                    color: statement.advance > 0
+                        ? AppColors.success
+                        : AppColors.danger,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: statement.entries.isEmpty
+                    ? EmptyView(
+                        icon: Icons.receipt_long_outlined,
+                        title: 'No entries yet',
+                        message:
+                            'Add a delivery or a payment to start the '
+                            'statement.',
+                        action: FilledButton.icon(
+                          onPressed: () => _addDelivery(context, ref),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add delivery'),
                         ),
-                ),
-              ],
-            );
-          },
-        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        itemCount: statement.entries.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final entry = statement.entries[index];
+                          return _EntryCard(
+                            entry: entry,
+                            onPrintSlip: entry.isDelivery
+                                ? () => _printSlip(context, ref, shop, entry)
+                                : null,
+                            onEdit: salesMode
+                                ? null
+                                : () => _editEntry(context, ref, entry),
+                            onDelete: salesMode
+                                ? null
+                                : () => _deleteEntry(context, ref, entry),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          );
+        },
       ),
     );
+    return salesMode
+        ? SalesShell(currentPath: '/sales', child: body)
+        : AdminShell(currentPath: '/admin/outdoor', child: body);
   }
 }
 
@@ -411,8 +424,8 @@ class _EntryCard extends StatelessWidget {
 
   final OutdoorStatementEntry entry;
   final VoidCallback? onPrintSlip;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -487,6 +500,14 @@ class _EntryCard extends StatelessWidget {
                         color: AppColors.textMuted,
                       ),
                     ),
+                  if ((entry.createdByName ?? '').trim().isNotEmpty)
+                    Text(
+                      'Added by ${entry.createdByName!.trim()}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
                   if ((entry.reference ?? '').trim().isNotEmpty)
                     Text(
                       'Ref / note: ${entry.reference!.trim()}',
@@ -526,11 +547,12 @@ class _EntryCard extends StatelessWidget {
                 onPressed: onPrintSlip,
                 icon: const Icon(Icons.print_outlined),
               ),
-            RecordMenuButton(
-              menuKey: Key('outdoor_entry_menu_${entry.id}'),
-              onEdit: onEdit,
-              onDelete: onDelete,
-            ),
+            if (onEdit != null && onDelete != null)
+              RecordMenuButton(
+                menuKey: Key('outdoor_entry_menu_${entry.id}'),
+                onEdit: onEdit!,
+                onDelete: onDelete!,
+              ),
           ],
         ),
       ),

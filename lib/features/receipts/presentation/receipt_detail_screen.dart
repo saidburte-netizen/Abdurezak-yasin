@@ -8,6 +8,7 @@ import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/cashier_shell.dart';
 import '../../../core/widgets/confirm_dialog.dart';
+import '../../../core/widgets/sales_shell.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../printing/data/printer_settings_repository.dart';
@@ -36,17 +37,25 @@ class ReceiptDetailScreen extends ConsumerWidget {
     super.key,
     required this.saleId,
     this.adminMode = false,
+    this.salesMode = false,
   });
 
   final String saleId;
   final bool adminMode;
 
+  /// Sales person mode: read the receipt and print a copy only.
+  final bool salesMode;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(saleDetailProvider(saleId));
     final profile = ref.watch(currentProfileProvider);
-    final currentPath = adminMode ? '/admin/receipts' : '/cashier/receipts';
-    final listPath = adminMode ? '/admin/receipts' : '/cashier/receipts';
+    final currentPath = adminMode
+        ? '/admin/receipts'
+        : salesMode
+        ? '/sales/receipts'
+        : '/cashier/receipts';
+    final listPath = currentPath;
 
     final body = Padding(
       padding: pagePadding(context),
@@ -80,7 +89,9 @@ class ReceiptDetailScreen extends ConsumerWidget {
                 return _ReceiptBody(
                   data: data,
                   adminMode: adminMode,
-                  canReprint: adminMode || (profile?.canReprint ?? false),
+                  salesMode: salesMode,
+                  canReprint:
+                      adminMode || salesMode || (profile?.canReprint ?? false),
                 );
               },
             ),
@@ -89,9 +100,9 @@ class ReceiptDetailScreen extends ConsumerWidget {
       ),
     );
 
-    return adminMode
-        ? AdminShell(currentPath: currentPath, child: body)
-        : CashierShell(currentPath: currentPath, child: body);
+    if (adminMode) return AdminShell(currentPath: currentPath, child: body);
+    if (salesMode) return SalesShell(currentPath: currentPath, child: body);
+    return CashierShell(currentPath: currentPath, child: body);
   }
 }
 
@@ -100,10 +111,12 @@ class _ReceiptBody extends ConsumerWidget {
     required this.data,
     required this.adminMode,
     required this.canReprint,
+    this.salesMode = false,
   });
 
   final SaleWithItems data;
   final bool adminMode;
+  final bool salesMode;
   final bool canReprint;
 
   Future<void> _reprint(
@@ -300,7 +313,8 @@ class _ReceiptBody extends ConsumerWidget {
       );
       final sale = data.sale;
       final pendingRequest = latestRequest?.status == VoidStatus.pending;
-      final canRequestVoid = !adminMode && !sale.isVoided && !pendingRequest;
+      final canRequestVoid =
+          !adminMode && !salesMode && !sale.isVoided && !pendingRequest;
 
       return LayoutBuilder(
         builder: (context, constraints) {
@@ -378,7 +392,9 @@ class _ReceiptBody extends ConsumerWidget {
                     ? () => _reprint(context, ref, receipt)
                     : null,
                 icon: const Icon(Icons.print),
-                label: Text(adminMode ? 'Print copy' : 'Reprint copy'),
+                label: Text(
+                  adminMode || salesMode ? 'Print copy' : 'Reprint copy',
+                ),
               ),
               if (!canReprint)
                 const Padding(

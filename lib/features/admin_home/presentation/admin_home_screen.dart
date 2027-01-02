@@ -879,6 +879,12 @@ class _ManageCard extends StatelessWidget {
         '/admin/cashiers',
       ),
       _ManageLink(
+        'Sales persons',
+        'Outdoor accounts, activity and details',
+        Icons.badge_outlined,
+        '/admin/sales-persons',
+      ),
+      _ManageLink(
         'Day stock',
         'Received, sold, remaining and who filled stock',
         Icons.inventory_2_outlined,

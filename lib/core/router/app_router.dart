@@ -19,6 +19,10 @@ import '../../features/printing/presentation/printer_setup_screen.dart';
 import '../../features/receipts/presentation/admin_receipts_screen.dart';
 import '../../features/receipts/presentation/receipt_detail_screen.dart';
 import '../../features/receipts/presentation/receipts_screen.dart';
+import '../../features/sales/presentation/sales_receipts_screen.dart';
+import '../../features/sales_persons/presentation/sales_person_detail_screen.dart';
+import '../../features/sales_persons/presentation/sales_person_form_screen.dart';
+import '../../features/sales_persons/presentation/sales_persons_screen.dart';
 import '../../features/reports/presentation/admin_reports_screen.dart';
 import '../../features/reports/presentation/day_report_screen.dart';
 import '../../features/sales/presentation/sale_screen.dart';
@@ -54,12 +58,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       return location == '/offline' ? null : '/offline';
     }
     if (auth is AuthSignedIn) {
-      final isAdmin = auth.profile.isAdmin;
+      final profile = auth.profile;
+      final home = profile.isAdmin
+          ? '/admin'
+          : profile.isSalesPerson
+          ? '/sales'
+          : '/cashier';
       final onStart =
           location == '/' || location == '/login' || location == '/splash';
-      if (onStart) return isAdmin ? '/admin' : '/cashier';
-      if (location.startsWith('/admin') && !isAdmin) return '/cashier';
-      if (location.startsWith('/cashier') && isAdmin) return '/admin';
+      if (onStart) return home;
+      if (location.startsWith('/admin') && !profile.isAdmin) return home;
+      if (location.startsWith('/cashier') && !profile.isCashier) return home;
+      if (location.startsWith('/sales') && !profile.isSalesPerson) return home;
     }
     return null;
   }
@@ -105,6 +115,41 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, _) => const PrinterSetupScreen(),
       ),
 
+      // Sales person: outdoor interface and receipts only
+      GoRoute(
+        path: '/sales',
+        builder: (_, _) => const OutdoorShopsScreen(salesMode: true),
+      ),
+      GoRoute(
+        path: '/sales/report',
+        builder: (_, state) => OutdoorReportScreen(
+          salesMode: true,
+          initialShopId: state.uri.queryParameters['shop'],
+        ),
+      ),
+      GoRoute(
+        path: '/sales/shop/:id',
+        builder: (_, state) => OutdoorShopDetailScreen(
+          shopId: state.pathParameters['id']!,
+          salesMode: true,
+        ),
+      ),
+      GoRoute(
+        path: '/sales/receipts',
+        builder: (_, _) => const SalesReceiptsScreen(),
+      ),
+      GoRoute(
+        path: '/sales/receipt/:id',
+        builder: (_, state) => ReceiptDetailScreen(
+          saleId: state.pathParameters['id']!,
+          salesMode: true,
+        ),
+      ),
+      GoRoute(
+        path: '/sales/printer',
+        builder: (_, _) => const PrinterSetupScreen(),
+      ),
+
       // Admin
       GoRoute(path: '/admin', builder: (_, _) => const AdminHomeScreen()),
       GoRoute(
@@ -136,6 +181,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/admin/cashiers/:id',
         builder: (_, state) =>
             CashierDetailScreen(cashierId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/admin/sales-persons',
+        builder: (_, _) => const SalesPersonsScreen(),
+      ),
+      GoRoute(
+        path: '/admin/sales-persons/new',
+        builder: (_, _) => const SalesPersonFormScreen(),
+      ),
+      GoRoute(
+        path: '/admin/sales-persons/:id',
+        builder: (_, state) =>
+            SalesPersonDetailScreen(salesPersonId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/admin/deliveries',

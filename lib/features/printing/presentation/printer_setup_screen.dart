@@ -201,7 +201,11 @@ class _PrinterSetupScreenState extends ConsumerState<PrinterSetupScreen> {
 
     final theme = Theme.of(context);
     final profile = ref.watch(currentProfileProvider);
-    final home = profile?.isAdmin == true ? '/admin' : '/cashier';
+    final home = profile?.isAdmin == true
+        ? '/admin'
+        : profile?.isSalesPerson == true
+        ? '/sales'
+        : '/cashier';
     return Scaffold(
       appBar: AppBar(
         leading: BackButton(

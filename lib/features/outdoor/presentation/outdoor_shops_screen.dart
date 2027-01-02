@@ -7,6 +7,7 @@ import '../../../core/formatting/formatters.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_shell.dart';
 import '../../../core/widgets/async_value_view.dart';
+import '../../../core/widgets/sales_shell.dart';
 import '../../../core/widgets/page_header.dart';
 import '../../../core/widgets/record_menu.dart';
 import '../../../core/widgets/snackbar.dart';
@@ -20,7 +21,11 @@ import 'outdoor_dialogs.dart';
 /// receive bread and cake and pay over time. Never part of branch sales,
 /// cash, stock or reports.
 class OutdoorShopsScreen extends ConsumerWidget {
-  const OutdoorShopsScreen({super.key});
+  const OutdoorShopsScreen({super.key, this.salesMode = false});
+
+  /// Sales person mode: outdoor interface only. Admin-only actions are hidden
+  /// and the server also blocks them.
+  final bool salesMode;
 
   void _refresh(WidgetRef ref) {
     ref.invalidate(outdoorOverviewProvider);
@@ -109,153 +114,168 @@ class OutdoorShopsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final shops = ref.watch(outdoorOverviewProvider);
-    return AdminShell(
-      currentPath: '/admin/outdoor',
-      child: Padding(
-        padding: pagePadding(context),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            PageHeader(
-              title: 'Outdoor shops',
-              subtitle:
-                  'Outside shops that receive bread and cake and pay over '
-                  'time. This section is separate from branch shops, stock '
-                  'and reports.',
-              actions: [
+    final basePath = salesMode ? '/sales' : '/admin/outdoor';
+    final body = _buildBody(context, ref, shops, basePath);
+    return salesMode
+        ? SalesShell(currentPath: '/sales', child: body)
+        : AdminShell(currentPath: '/admin/outdoor', child: body);
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<List<OutdoorShopSummary>> shops,
+    String basePath,
+  ) {
+    return Padding(
+      padding: pagePadding(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PageHeader(
+            title: 'Outdoor shops',
+            subtitle:
+                'Outside shops that receive bread and cake and pay over '
+                'time. This section is separate from branch shops, stock '
+                'and reports.',
+            actions: [
+              if (!salesMode)
                 FilledButton.icon(
                   key: const Key('outdoor_add_shop'),
                   onPressed: () => _addShop(context, ref),
                   icon: const Icon(Icons.add),
                   label: const Text('Add outdoor shop'),
                 ),
-                FilledButton.icon(
-                  key: const Key('outdoor_add_delivery'),
-                  onPressed: () => _addDelivery(context, ref),
-                  icon: const Icon(Icons.local_shipping_outlined),
-                  label: const Text('Add delivery'),
-                ),
-                FilledButton.icon(
-                  key: const Key('outdoor_add_payment'),
-                  onPressed: () => _addPayment(context, ref),
-                  icon: const Icon(Icons.payments_outlined),
-                  label: const Text('Add payment'),
-                ),
-                OutlinedButton.icon(
-                  key: const Key('outdoor_open_report'),
-                  onPressed: () => context.push('/admin/outdoor/report'),
-                  icon: const Icon(Icons.bar_chart_outlined),
-                  label: const Text('Report'),
-                ),
-              ],
-            ),
-            Expanded(
-              child: AsyncValueView<List<OutdoorShopSummary>>(
-                value: shops,
-                onRetry: () => ref.invalidate(outdoorOverviewProvider),
-                isEmpty: (list) => list.isEmpty,
-                emptyBuilder: (context) => EmptyView(
-                  icon: Icons.store_mall_directory_outlined,
-                  title: 'No outdoor shops yet',
-                  message:
-                      'Add an outside shop, then record its deliveries and '
-                      'payments.',
-                  action: FilledButton.icon(
-                    onPressed: () => _addShop(context, ref),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add outdoor shop'),
-                  ),
-                ),
-                builder: (context, list) {
-                  final delivered = list.fold<num>(
-                    0,
-                    (s, e) => s + e.delivered,
-                  );
-                  final paid = list.fold<num>(0, (s, e) => s + e.paid);
-                  final owed = list.fold<num>(0, (s, e) => s + e.balanceOwed);
-                  final advance = list.fold<num>(0, (s, e) => s + e.advance);
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          _TotalTile(
-                            label: 'Delivered',
-                            value: Formatters.money(delivered),
-                            icon: Icons.local_shipping_outlined,
-                            color: AppColors.primary,
-                          ),
-                          _TotalTile(
-                            label: 'Paid',
-                            value: Formatters.money(paid),
-                            icon: Icons.south_west,
-                            color: AppColors.accent,
-                          ),
-                          _TotalTile(
-                            label: 'Balance owed',
-                            value: Formatters.money(owed),
-                            icon: Icons.account_balance_wallet_outlined,
-                            color: AppColors.danger,
-                          ),
-                          _TotalTile(
-                            label: 'Advance payments',
-                            value: Formatters.money(advance),
-                            icon: Icons.savings_outlined,
-                            color: AppColors.success,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: ListView.separated(
-                          padding: const EdgeInsets.only(bottom: 24),
-                          itemCount: list.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (context, index) {
-                            final shop = list[index];
-                            return _OutdoorShopCard(
-                              shop: shop,
-                              onTap: () =>
-                                  context.push('/admin/outdoor/${shop.id}'),
-                              onDelivery: () async {
-                                final message = await showOutdoorDeliveryDialog(
-                                  context,
-                                  ref,
-                                  initialShopId: shop.id,
-                                );
-                                if (message != null && context.mounted) {
-                                  _refresh(ref);
-                                  showAppSnackBar(context, message);
-                                }
-                              },
-                              onPayment: () async {
-                                final message = await showOutdoorPaymentDialog(
-                                  context,
-                                  ref,
-                                  initialShopId: shop.id,
-                                );
-                                if (message != null && context.mounted) {
-                                  _refresh(ref);
-                                  showAppSnackBar(context, message);
-                                }
-                              },
-                              onEditPaid: () => _editPaid(context, ref, shop),
-                              onEdit: () => _editShop(context, ref, shop),
-                              onDelete: () => _deleteShop(context, ref, shop),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  );
-                },
+              FilledButton.icon(
+                key: const Key('outdoor_add_delivery'),
+                onPressed: () => _addDelivery(context, ref),
+                icon: const Icon(Icons.local_shipping_outlined),
+                label: const Text('Add delivery'),
               ),
+              FilledButton.icon(
+                key: const Key('outdoor_add_payment'),
+                onPressed: () => _addPayment(context, ref),
+                icon: const Icon(Icons.payments_outlined),
+                label: const Text('Add payment'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('outdoor_open_report'),
+                onPressed: () => context.push('$basePath/report'),
+                icon: const Icon(Icons.bar_chart_outlined),
+                label: const Text('Report'),
+              ),
+            ],
+          ),
+          Expanded(
+            child: AsyncValueView<List<OutdoorShopSummary>>(
+              value: shops,
+              onRetry: () => ref.invalidate(outdoorOverviewProvider),
+              isEmpty: (list) => list.isEmpty,
+              emptyBuilder: (context) => EmptyView(
+                icon: Icons.store_mall_directory_outlined,
+                title: 'No outdoor shops yet',
+                message: salesMode
+                    ? 'Your admin has not added an outdoor shop yet.'
+                    : 'Add an outside shop, then record its deliveries and '
+                          'payments.',
+                action: salesMode
+                    ? null
+                    : FilledButton.icon(
+                        onPressed: () => _addShop(context, ref),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add outdoor shop'),
+                      ),
+              ),
+              builder: (context, list) {
+                final delivered = list.fold<num>(0, (s, e) => s + e.delivered);
+                final paid = list.fold<num>(0, (s, e) => s + e.paid);
+                final owed = list.fold<num>(0, (s, e) => s + e.balanceOwed);
+                final advance = list.fold<num>(0, (s, e) => s + e.advance);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        _TotalTile(
+                          label: 'Delivered',
+                          value: Formatters.money(delivered),
+                          icon: Icons.local_shipping_outlined,
+                          color: AppColors.primary,
+                        ),
+                        _TotalTile(
+                          label: 'Paid',
+                          value: Formatters.money(paid),
+                          icon: Icons.south_west,
+                          color: AppColors.accent,
+                        ),
+                        _TotalTile(
+                          label: 'Balance owed',
+                          value: Formatters.money(owed),
+                          icon: Icons.account_balance_wallet_outlined,
+                          color: AppColors.danger,
+                        ),
+                        _TotalTile(
+                          label: 'Advance payments',
+                          value: Formatters.money(advance),
+                          icon: Icons.savings_outlined,
+                          color: AppColors.success,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: ListView.separated(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        itemCount: list.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final shop = list[index];
+                          return _OutdoorShopCard(
+                            shop: shop,
+                            onTap: () => context.push('$basePath/${shop.id}'),
+                            onDelivery: () async {
+                              final message = await showOutdoorDeliveryDialog(
+                                context,
+                                ref,
+                                initialShopId: shop.id,
+                              );
+                              if (message != null && context.mounted) {
+                                _refresh(ref);
+                                showAppSnackBar(context, message);
+                              }
+                            },
+                            onPayment: () async {
+                              final message = await showOutdoorPaymentDialog(
+                                context,
+                                ref,
+                                initialShopId: shop.id,
+                              );
+                              if (message != null && context.mounted) {
+                                _refresh(ref);
+                                showAppSnackBar(context, message);
+                              }
+                            },
+                            onEditPaid: salesMode
+                                ? null
+                                : () => _editPaid(context, ref, shop),
+                            onEdit: salesMode
+                                ? null
+                                : () => _editShop(context, ref, shop),
+                            onDelete: salesMode
+                                ? null
+                                : () => _deleteShop(context, ref, shop),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -323,9 +343,9 @@ class _OutdoorShopCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onDelivery;
   final VoidCallback onPayment;
-  final VoidCallback onEditPaid;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final VoidCallback? onEditPaid;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -394,11 +414,12 @@ class _OutdoorShopCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  RecordMenuButton(
-                    menuKey: Key('outdoor_shop_menu_${shop.id}'),
-                    onEdit: onEdit,
-                    onDelete: onDelete,
-                  ),
+                  if (onEdit != null && onDelete != null)
+                    RecordMenuButton(
+                      menuKey: Key('outdoor_shop_menu_${shop.id}'),
+                      onEdit: onEdit!,
+                      onDelete: onDelete!,
+                    ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -425,12 +446,13 @@ class _OutdoorShopCard extends StatelessWidget {
                     icon: const Icon(Icons.payments_outlined, size: 18),
                     label: const Text('Payment'),
                   ),
-                  OutlinedButton.icon(
-                    key: Key('outdoor_shop_edit_paid_${shop.id}'),
-                    onPressed: onEditPaid,
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text('Edit paid'),
-                  ),
+                  if (onEditPaid != null)
+                    OutlinedButton.icon(
+                      key: Key('outdoor_shop_edit_paid_${shop.id}'),
+                      onPressed: onEditPaid,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Edit paid'),
+                    ),
                 ],
               ),
             ],

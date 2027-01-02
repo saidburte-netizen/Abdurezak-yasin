@@ -223,6 +223,7 @@ class OutdoorStatementEntry {
     required this.reference,
     required this.runningBalance,
     this.place,
+    this.createdByName,
     this.items = const [],
   });
 
@@ -234,6 +235,7 @@ class OutdoorStatementEntry {
   final OutdoorMethod? method;
   final String? reference;
   final String? place;
+  final String? createdByName;
   final List<OutdoorLine> items;
   final num runningBalance;
 
@@ -252,6 +254,7 @@ class OutdoorStatementEntry {
           : OutdoorMethod.fromDb(map['method']),
       reference: map['reference'] as String?,
       place: map['place'] as String?,
+      createdByName: map['created_by_name'] as String?,
       items: rawItems is List
           ? rawItems
                 .whereType<Map>()
@@ -405,6 +408,7 @@ class OutdoorReportEntry {
     required this.method,
     required this.reference,
     this.place,
+    this.createdByName,
     this.items = const [],
   });
 
@@ -418,6 +422,7 @@ class OutdoorReportEntry {
   final OutdoorMethod? method;
   final String? reference;
   final String? place;
+  final String? createdByName;
   final List<OutdoorLine> items;
 
   bool get isDelivery => kind == 'delivery';
@@ -437,6 +442,7 @@ class OutdoorReportEntry {
           : OutdoorMethod.fromDb(map['method']),
       reference: map['reference'] as String?,
       place: map['place'] as String?,
+      createdByName: map['created_by_name'] as String?,
       items: rawItems is List
           ? rawItems
                 .whereType<Map>()

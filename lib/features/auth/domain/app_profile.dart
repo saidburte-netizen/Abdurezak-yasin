@@ -1,13 +1,30 @@
 enum UserRole {
   admin,
-  cashier;
+  cashier,
+  salesPerson;
 
-  static UserRole fromDb(Object? value) =>
-      value == 'admin' ? UserRole.admin : UserRole.cashier;
+  static UserRole fromDb(Object? value) {
+    switch (value) {
+      case 'admin':
+        return UserRole.admin;
+      case 'sales_person':
+        return UserRole.salesPerson;
+      default:
+        return UserRole.cashier;
+    }
+  }
 
-  String get dbValue => name;
+  String get dbValue => switch (this) {
+    UserRole.admin => 'admin',
+    UserRole.cashier => 'cashier',
+    UserRole.salesPerson => 'sales_person',
+  };
 
-  String get label => this == UserRole.admin ? 'Admin' : 'Cashier';
+  String get label => switch (this) {
+    UserRole.admin => 'Admin',
+    UserRole.cashier => 'Cashier',
+    UserRole.salesPerson => 'Sales person',
+  };
 }
 
 /// A user profile. Mirrors the `profiles` table.
@@ -38,6 +55,7 @@ class AppProfile {
 
   bool get isAdmin => role == UserRole.admin;
   bool get isCashier => role == UserRole.cashier;
+  bool get isSalesPerson => role == UserRole.salesPerson;
 
   factory AppProfile.fromMap(Map<String, dynamic> map) {
     final shop = map['shops'];

@@ -71,7 +71,17 @@ class HistoryEntry {
 
   bool get isDelete => action == 'delete';
 
-  String get entityLabel => HistoryEntity.label(entityType);
+  String get entityLabel {
+    // A deleted sales person account is stored as the cashier entity so the
+    // same History restore and delete forever actions work for it.
+    if (entityType == HistoryEntity.cashier) {
+      final values = newValues ?? oldValues;
+      if (values != null && values['role'] == 'sales_person') {
+        return 'Sales person';
+      }
+    }
+    return HistoryEntity.label(entityType);
+  }
 
   String get actionLabel {
     switch (action) {
